@@ -83,21 +83,27 @@ class RotaCrudTest(BaseTeste):
 
 class MotoristaCrudTest(BaseTeste):
     def dados(self, **extra):
-        base = {'nome': 'João', 'cpf': '12345678901', 'data_nascimento': '1990-05-10',
-                'cnh_numero': '12345678901', 'cnh_categoria': 'D',
+        base = {'nome': 'João', 'cpf': '52998224725', 'data_nascimento': '1990-05-10',
+                'cnh_numero': '12345678901', 'cnh_categoria': ['A', 'D'],
                 'cnh_validade': (date.today() + timedelta(days=400)).isoformat(),
-                'telefone': '8399999999', 'ativo': 'on'}
+                'telefone': '8399999999', 'ativo': 'on',
+                'enderecos-TOTAL_FORMS': 0, 'enderecos-INITIAL_FORMS': 0}
         base.update(extra)
         return base
 
     def test_crud_completo(self):
         self.client.post(reverse('motorista_nova'), self.dados())
         m = Motorista.objects.get()
-        self.assertEqual(m.cpf, '123.456.789-01')
-        self.assertContains(self.client.get(reverse('motorista_lista') + '?q=123.456'), 'João')
-        self.client.post(reverse('motorista_editar', args=[m.pk]), self.dados(nome='João Silva'))
+        self.assertEqual(m.cpf, '529.982.247-25')
+        self.assertEqual(m.cnh_categoria, 'AD')
+        self.assertEqual(m.telefone, '(83) 9999-9999')
+        self.assertContains(self.client.get(reverse('motorista_lista') + '?q=529.982'), 'João')
+        editar = reverse('motorista_editar', args=[m.pk])
+        self.assertEqual(self.client.get(editar).context['form']['cnh_categoria'].value(), ['A', 'D'])
+        self.client.post(editar, self.dados(nome='João Silva', cnh_categoria=['D']))
         m.refresh_from_db()
         self.assertEqual(m.nome, 'João Silva')
+        self.assertEqual(m.cnh_categoria, 'D')
         self.client.post(reverse('motorista_excluir', args=[m.pk]))
         self.assertEqual(Motorista.objects.count(), 0)
 
@@ -105,14 +111,31 @@ class MotoristaCrudTest(BaseTeste):
         vencida = (date.today() - timedelta(days=1)).isoformat()
         self.assertContains(self.client.post(reverse('motorista_nova'), self.dados(cnh_validade=vencida)), 'CNH vencida')
         self.assertContains(self.client.post(reverse('motorista_nova'), self.dados(cpf='123')), '11 dígitos')
+        self.assertContains(self.client.post(reverse('motorista_nova'), self.dados(cpf='52998224726')), 'CPF inválido')
+        resposta = self.client.post(reverse('motorista_nova'), self.dados(cnh_categoria=[]))
+        self.assertIn('cnh_categoria', resposta.context['form'].errors)
         self.assertContains(self.client.post(
             reverse('motorista_nova'), self.dados(data_nascimento=date.today().isoformat())), 'maior de 18')
         self.assertEqual(Motorista.objects.count(), 0)
 
+    def test_cadastra_endereco_do_motorista(self):
+        dados = self.dados(**{
+            'enderecos-TOTAL_FORMS': 1,
+            'enderecos-0-logradouro': 'Avenida Central',
+            'enderecos-0-numero': '12A',
+            'enderecos-0-cep': '01001000',
+        })
+        self.assertRedirects(self.client.post(reverse('motorista_nova'), dados), reverse('motorista_lista'))
+        motorista = Motorista.objects.get()
+        endereco = motorista.enderecos.get()
+        self.assertEqual(endereco.proprietario, motorista)
+        self.assertEqual(endereco.cep, '01001-000')
+        self.assertIsNone(endereco.latitude)
+
 
 class VeiculoCrudTest(BaseTeste):
     def dados(self, **extra):
-        base = {'placa': 'abc-1d23', 'marca': 'Mercedes', 'modelo': 'Sprinter', 'ano': 2020,
+        base = {'nome': 'Van escolar', 'placa': 'abc-1d23', 'marca': 'Mercedes', 'modelo': 'Sprinter', 'ano': 2020,
                 'tipo': 'VAN', 'capacidade': 15, 'quilometragem': 1000, 'situacao': 'DISPONIVEL'}
         base.update(extra)
         return base
@@ -121,6 +144,8 @@ class VeiculoCrudTest(BaseTeste):
         self.client.post(reverse('veiculo_nova'), self.dados())
         v = Veiculo.objects.get()
         self.assertEqual(v.placa, 'ABC1D23')
+        self.assertEqual(v.nome, 'Van escolar')
+        self.assertContains(self.client.get(reverse('veiculo_lista') + '?q=escolar'), 'ABC1D23')
         self.assertContains(self.client.get(reverse('veiculo_lista') + '?q=sprint'), 'ABC1D23')
         self.client.post(reverse('veiculo_editar', args=[v.pk]), self.dados(capacidade=20))
         v.refresh_from_db()
@@ -134,7 +159,10 @@ class VeiculoCrudTest(BaseTeste):
 
 class PassageiroCrudTest(BaseTeste):
     def test_crud_completo(self):
-        dados = {'nome': 'Maria', 'documento': '111', 'telefone': '8388888888', 'ativo': 'on'}
+        dados = {
+            'nome': 'Maria', 'documento': '529.982.247-25', 'telefone': '83988888888',
+            'ativo': 'on', 'enderecos-TOTAL_FORMS': 0, 'enderecos-INITIAL_FORMS': 0,
+        }
         self.client.post(reverse('passageiro_nova'), dados)
         p = Passageiro.objects.get()
         self.assertContains(self.client.get(reverse('passageiro_lista') + '?q=mar'), 'Maria')
@@ -144,6 +172,58 @@ class PassageiroCrudTest(BaseTeste):
         self.assertEqual(p.nome, 'Maria Souza')
         self.client.post(reverse('passageiro_excluir', args=[p.pk]))
         self.assertEqual(Passageiro.objects.count(), 0)
+
+    def test_salva_edita_e_remove_enderecos(self):
+        dados = {
+            'nome': 'Maria', 'documento': '52998224725', 'telefone': '83988888888',
+            'enderecos-TOTAL_FORMS': 2, 'enderecos-INITIAL_FORMS': 0,
+            'enderecos-0-titulo': 'Casa', 'enderecos-0-logradouro': 'Rua A',
+            'enderecos-0-numero': '10', 'enderecos-0-cep': '01001000',
+            'enderecos-0-bairro': 'Sé', 'enderecos-0-cidade': 'São Paulo', 'enderecos-0-uf': 'SP',
+            'enderecos-0-latitude': '-7.670000', 'enderecos-0-longitude': '-36.880000',
+            'enderecos-1-logradouro': 'Rua B', 'enderecos-1-numero': '20',
+            'enderecos-1-latitude': '0', 'enderecos-1-longitude': '0',
+        }
+        novo = reverse('passageiro_nova')
+        self.assertContains(self.client.get(novo), 'Marcar no mapa')
+        resposta = self.client.post(novo, {**dados, 'enderecos-1-latitude': '91'})
+        self.assertIn('latitude', resposta.context['enderecos'][1].errors)
+        resposta = self.client.post(novo, {**dados, 'enderecos-0-cep': '1234567'})
+        self.assertIn('cep', resposta.context['enderecos'][0].errors)
+        self.assertFalse(Passageiro.objects.exists())
+        self.assertRedirects(self.client.post(novo, dados), reverse('passageiro_lista'))
+        passageiro = Passageiro.objects.get()
+        self.assertEqual(passageiro.documento, '529.982.247-25')
+        self.assertEqual(passageiro.telefone, '(83) 98888-8888')
+        casa, segundo = passageiro.enderecos.all()
+        self.assertEqual(casa.titulo, 'Casa')
+        self.assertEqual(segundo.latitude, 0)
+        detalhe = self.client.get(reverse('passageiro_detalhe', args=[passageiro.pk]))
+        self.assertContains(detalhe, 'Rua A, 10')
+        self.assertContains(detalhe, '01001-000')
+        self.assertContains(detalhe, 'data-mostrar-endereco', count=2)
+        dados.update({
+            'enderecos-INITIAL_FORMS': 2, 'enderecos-0-id': casa.pk,
+            'enderecos-0-numero': '11', 'enderecos-1-id': segundo.pk,
+            'enderecos-1-DELETE': 'on',
+        })
+        editar = reverse('passageiro_editar', args=[passageiro.pk])
+        formulario = self.client.get(editar)
+        self.assertContains(formulario, 'data-endereco>', count=2)
+        self.assertContains(formulario, 'data-endereco open>', count=1)
+        resposta = self.client.post(editar, {**dados, 'enderecos-0-cep': '1234567'})
+        self.assertContains(resposta, 'data-endereco open>', count=2)
+        self.assertContains(resposta, 'Informe um CEP com 8 dígitos.')
+        self.assertRedirects(self.client.post(editar, dados), reverse('passageiro_lista'))
+        self.assertEqual(passageiro.enderecos.get().numero, '11')
+
+    def test_rejeita_cpf_invalido(self):
+        resposta = self.client.post(reverse('passageiro_nova'), {
+            'nome': 'Maria', 'documento': '111.111.111-11', 'telefone': '83988888888',
+            'enderecos-TOTAL_FORMS': 0, 'enderecos-INITIAL_FORMS': 0,
+        })
+        self.assertContains(resposta, 'CPF inválido')
+        self.assertFalse(Passageiro.objects.exists())
 
 
 class ViagemTest(BaseTeste):

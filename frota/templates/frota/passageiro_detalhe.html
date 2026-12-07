@@ -1,0 +1,51 @@
+{% extends 'frota/detalhe.html' %}
+{% load static l10n %}
+
+{% block head %}
+  <link rel="stylesheet" href="{% static 'frota/passageiro_detalhe.css' %}">
+  {% if tem_localizacoes %}
+    {% include 'frota/maplibre.html' %}
+    <script defer src="{% static 'frota/mapa_enderecos.js' %}"></script>
+  {% endif %}
+{% endblock %}
+
+{% block layout_detalhe %}passageiro-detalhe{% endblock %}
+
+{% block painel_lateral %}
+<section class="cartao" aria-labelledby="titulo-enderecos">
+  <h2 id="titulo-enderecos" class="mb-4 font-semibold text-gray-800">Endereços</h2>
+  {% if tem_localizacoes %}
+    <div class="mapa-enderecos relative z-0 rounded-lg" data-mapa-enderecos
+         aria-label="Mapa dos endereços do passageiro"></div>
+    <p class="mt-2 text-sm text-gray-600" role="status" data-mapa-status></p>
+  {% elif enderecos %}
+    <p class="text-sm text-gray-600">Nenhum endereço com localização marcada.</p>
+  {% endif %}
+
+  <ul class="mt-3 divide-y divide-gray-100 text-sm text-gray-700">
+    {% for endereco in enderecos %}
+      <li class="py-3">
+        {% if endereco.titulo %}<strong>{{ endereco.titulo }}</strong><br>{% endif %}
+        {{ endereco.logradouro }}{% if endereco.numero %}, {{ endereco.numero }}{% endif %}
+        {% if endereco.bairro or endereco.cidade or endereco.uf or endereco.cep %}
+          <div class="text-gray-600">
+            {% if endereco.bairro %}{{ endereco.bairro }}{% if endereco.cidade or endereco.uf or endereco.cep %} · {% endif %}{% endif %}
+            {% if endereco.cidade %}{{ endereco.cidade }}{% endif %}{% if endereco.uf %}{% if endereco.cidade %} - {% endif %}{{ endereco.uf }}{% endif %}
+            {% if endereco.cep %}{% if endereco.cidade or endereco.uf %} · {% endif %}CEP {{ endereco.cep }}{% endif %}
+          </div>
+        {% endif %}
+        {% if endereco.latitude != None and endereco.longitude != None %}
+          <button type="button" class="mt-2 underline" data-mostrar-endereco disabled
+                  data-latitude="{{ endereco.latitude|unlocalize }}"
+                  data-longitude="{{ endereco.longitude|unlocalize }}"
+                  data-nome="{{ endereco }}">Mostrar no mapa<span class="sr-only"> {{ endereco }}</span></button>
+        {% else %}
+          <p class="mt-1 text-gray-500">Sem localização marcada</p>
+        {% endif %}
+      </li>
+    {% empty %}
+      <li>Nenhum endereço cadastrado.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

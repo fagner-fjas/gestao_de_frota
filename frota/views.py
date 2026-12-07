@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
-from .forms import MotoristaForm, PassageiroForm, RotaForm, VeiculoForm, ViagemForm
+from .forms import EnderecoFormSet, MotoristaForm, PassageiroForm, RotaForm, VeiculoForm, ViagemForm
 from .models import Motorista, Passageiro, Rota, Veiculo, Viagem
 
 def valor_campo(obj, campo):
@@ -98,6 +98,27 @@ class EditarBase(FormularioBase, UpdateView):
     success_message = 'Registro atualizado com sucesso.'
 
 
+class CadastroComEnderecos:
+    def get_enderecos(self):
+        dados = self.request.POST if self.request.method == 'POST' else None
+        return EnderecoFormSet(dados, instance=self.object, prefix='enderecos')
+
+    def get_context_data(self, **kwargs):
+        if 'enderecos' not in kwargs:
+            kwargs['enderecos'] = self.get_enderecos()
+        return super().get_context_data(**kwargs)
+
+    def form_valid(self, form):
+        enderecos = self.get_enderecos()
+        if not enderecos.is_valid():
+            return self.render_to_response(self.get_context_data(form=form, enderecos=enderecos))
+        with transaction.atomic():
+            resposta = super().form_valid(form)
+            enderecos.instance = self.object
+            enderecos.save()
+        return resposta
+
+
 class ExcluirBase(LoginRequiredMixin, ContextoModelo, DeleteView):
     template_name = 'frota/confirmar_exclusao.html'
 
@@ -159,12 +180,12 @@ class MotoristaDetalhe(DetalheBase):
     model = Motorista
 
 
-class MotoristaCriar(CriarBase):
+class MotoristaCriar(CadastroComEnderecos, CriarBase):
     model = Motorista
     form_class = MotoristaForm
 
 
-class MotoristaEditar(EditarBase):
+class MotoristaEditar(CadastroComEnderecos, EditarBase):
     model = Motorista
     form_class = MotoristaForm
 
@@ -178,9 +199,9 @@ class MotoristaExcluir(ExcluirBase):
 # —————————————————————————————————————————————————————————————————————————————
 class VeiculoLista(ListaBase):
     model = Veiculo
-    colunas = [('placa', 'Placa'), ('marca', 'Marca'), ('modelo', 'Modelo'),
+    colunas = [('placa', 'Placa'), ('nome', 'Nome'), ('marca', 'Marca'), ('modelo', 'Modelo'),
                ('capacidade', 'Capacidade'), ('situacao', 'Situação')]
-    campos_busca = ['placa', 'marca', 'modelo']
+    campos_busca = ['placa', 'nome', 'marca', 'modelo']
 
 
 class VeiculoDetalhe(DetalheBase):
@@ -206,23 +227,35 @@ class VeiculoExcluir(ExcluirBase):
 # —————————————————————————————————————————————————————————————————————————————
 class PassageiroLista(ListaBase):
     model = Passageiro
-    colunas = [('nome', 'Nome'), ('documento', 'Documento'),
+    colunas = [('nome', 'Nome'), ('documento', 'CPF'),
                ('telefone', 'Telefone'), ('ativo', 'Ativo')]
     campos_busca = ['nome', 'documento']
 
 
 class PassageiroDetalhe(DetalheBase):
     model = Passageiro
+    template_name = 'frota/passageiro_detalhe.html'
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        enderecos = list(self.object.enderecos.all())
+        contexto['enderecos'] = enderecos
+        contexto['tem_localizacoes'] = any(
+            endereco.latitude is not None and endereco.longitude is not None
+            for endereco in enderecos
+        )
+        return contexto
 
 
-class PassageiroCriar(CriarBase):
+class PassageiroCriar(CadastroComEnderecos, CriarBase):
     model = Passageiro
     form_class = PassageiroForm
 
 
-class PassageiroEditar(EditarBase):
+class PassageiroEditar(CadastroComEnderecos, EditarBase):
     model = Passageiro
     form_class = PassageiroForm
+    extra_context = {'enderecos_em_acordeao': True}
 
 
 class PassageiroExcluir(ExcluirBase):

@@ -6,6 +6,7 @@
   <title>{% block titulo %}Painel{% endblock %} · Gestão de Frota</title>
   {% tailwind_css %}
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  {% block head %}{% endblock %}
 </head>
 <body x-data="{ sidebarOpen: false }">
   <div class="flex h-screen overflow-hidden">

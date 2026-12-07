@@ -1,0 +1,40 @@
+{% load ui %}
+{% if acordeao %}
+<details class="rounded-xl border border-gray-200" data-endereco{% if endereco_form.errors or not endereco_form.instance.pk %} open{% endif %}{% if endereco_form.DELETE.value %} hidden{% endif %}>
+  <summary class="cursor-pointer rounded-xl px-4 py-3 font-medium text-gray-800">
+    {% firstof endereco_form.titulo.value endereco_form.logradouro.value 'Novo endereço' %}
+  </summary>
+  <fieldset class="min-w-0 border-t border-gray-200 p-4">
+{% else %}
+<fieldset class="rounded-xl border border-gray-200 p-4" data-endereco{% if endereco_form.DELETE.value %} hidden{% endif %}>
+{% endif %}
+  <legend class="{% if acordeao %}sr-only{% else %}rotulo{% endif %}">Endereço</legend>
+  {% for campo in endereco_form.hidden_fields %}
+    {{ campo }}
+    {% for erro in campo.errors %}<p class="text-sm text-error-600">{{ erro }}</p>{% endfor %}
+  {% endfor %}
+  {{ endereco_form.non_field_errors }}
+  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    {% for campo in endereco_form.visible_fields %}
+      {% if campo.name == 'DELETE' %}
+        <label hidden data-excluir-endereco>{{ campo }} Remover endereço</label>
+      {% else %}
+        <div {% if campo.name == 'titulo' or campo.name == 'logradouro' %}class="sm:col-span-2"{% endif %}>
+          <label class="rotulo" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+          {{ campo|estilizar }}
+          {% if campo.name == 'cep' %}<p class="mt-1 text-xs text-gray-600" data-cep-status role="status"></p>{% endif %}
+          {% for erro in campo.errors %}<p class="mt-1 text-xs text-error-600">{{ erro }}</p>{% endfor %}
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  <div class="mt-3 flex flex-wrap gap-2">
+    <button type="button" class="botao-secundario" data-abrir-mapa aria-expanded="false"
+            aria-controls="{{ endereco_form.prefix }}-mapa">Marcar no mapa</button>
+    <button type="button" class="botao-perigo" data-remover-endereco>Remover endereço</button>
+  </div>
+  <p class="mt-2 text-sm text-gray-600" data-ajuda-mapa role="status" hidden></p>
+  <div id="{{ endereco_form.prefix }}-mapa" class="relative z-0 mt-3 rounded-lg"
+       style="height: 18rem" data-mapa-endereco aria-label="Mapa de seleção do endereço" hidden></div>
+</fieldset>
+{% if acordeao %}</details>{% endif %}

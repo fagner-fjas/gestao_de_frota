@@ -2,15 +2,58 @@ import re
 from datetime import date, timedelta
 
 from django import forms
+from django.contrib.contenttypes.forms import generic_inlineformset_factory
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Motorista, Passageiro, ProgramacaoRecorrente, Rota, Veiculo, Viagem
+from .models import Endereco, Motorista, Passageiro, ProgramacaoRecorrente, Rota, Veiculo, Viagem
 from .services.agenda import conflitos_de_agenda
 
 
 def campo_data():
     return forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'})
+
+
+def campo_com_mascara(mascara):
+    return forms.TextInput(attrs={
+        'inputmode': 'numeric', 'data-mascara': mascara,
+    })
+
+
+def cpf_formatado(valor):
+    if not re.fullmatch(r'[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}', valor):
+        raise forms.ValidationError('Informe um CPF com 11 dígitos.')
+    digitos = re.sub(r'[^0-9]', '', valor)
+    if len(set(digitos)) == 1:
+        raise forms.ValidationError('CPF inválido.')
+    for tamanho in (9, 10):
+        soma = sum(int(digito) * peso for digito, peso in zip(
+            digitos[:tamanho], range(tamanho + 1, 1, -1),
+        ))
+        if (soma * 10 % 11) % 10 != int(digitos[tamanho]):
+            raise forms.ValidationError('CPF inválido.')
+    return f'{digitos[:3]}.{digitos[3:6]}.{digitos[6:9]}-{digitos[9:]}'
+
+
+class ContatoForm(forms.ModelForm):
+    telefone = forms.CharField(max_length=20, widget=campo_com_mascara('telefone'))
+
+    def limpar_cpf(self, campo):
+        cpf = cpf_formatado(self.cleaned_data[campo])
+        cpf_sem_mascara = re.sub(r'[^0-9]', '', cpf)
+        if self._meta.model.objects.filter(**{campo: cpf_sem_mascara}).exclude(
+            pk=self.instance.pk,
+        ).exists():
+            raise forms.ValidationError('Já existe um cadastro com este CPF.')
+        return cpf
+
+    def clean_telefone(self):
+        telefone = self.cleaned_data['telefone']
+        if not re.fullmatch(r'[0-9]{10,11}|\([0-9]{2}\) [0-9]{4,5}-[0-9]{4}', telefone):
+            raise forms.ValidationError('Informe o DDD e um telefone com 10 ou 11 dígitos.')
+        digitos = re.sub(r'[^0-9]', '', telefone)
+        return f'({digitos[:2]}) {digitos[2:-4]}-{digitos[-4:]}'
+
 
 class RotaForm(forms.ModelForm):
     class Meta:
@@ -19,24 +62,35 @@ class RotaForm(forms.ModelForm):
         widgets = {'observacoes': forms.Textarea(attrs={'rows': 3})}
 
 
-class MotoristaForm(forms.ModelForm):
+class MotoristaForm(ContatoForm):
+    cnh_categoria = forms.MultipleChoiceField(
+        label='Categorias da CNH', choices=Motorista.CategoriaCNH.choices,
+        widget=forms.CheckboxSelectMultiple,
+    )
+
     class Meta:
         model = Motorista
         fields = '__all__'
         widgets = {
+            'cpf': campo_com_mascara('cpf'),
+            'cnh_numero': campo_com_mascara('cnh'),
             'data_nascimento': campo_data(),
             'cnh_validade': campo_data(),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial['cnh_categoria'] = list(self.initial.get('cnh_categoria') or '')
+
     def clean_cpf(self):
-        digitos = re.sub(r'\D', '', self.cleaned_data['cpf'])
-        if len(digitos) != 11:
-            raise forms.ValidationError('O CPF deve ter 11 dígitos.')
-        return f'{digitos[:3]}.{digitos[3:6]}.{digitos[6:9]}-{digitos[9:]}'
+        return self.limpar_cpf('cpf')
+
+    def clean_cnh_categoria(self):
+        return ''.join(sorted(set(self.cleaned_data['cnh_categoria'])))
 
     def clean_cnh_numero(self):
         numero = self.cleaned_data['cnh_numero'].strip()
-        if not re.fullmatch(r'\d{11}', numero):
+        if not re.fullmatch(r'[0-9]{11}', numero):
             raise forms.ValidationError('A CNH deve ter 11 dígitos numéricos.')
         return numero
 
@@ -54,7 +108,7 @@ class VeiculoForm(forms.ModelForm):
     class Meta:
         model = Veiculo
         fields = [
-            'placa', 'marca', 'modelo', 'ano', 'tipo', 'capacidade',
+            'nome', 'placa', 'marca', 'modelo', 'ano', 'tipo', 'capacidade',
             'quilometragem', 'situacao',
         ]
 
@@ -71,10 +125,37 @@ class VeiculoForm(forms.ModelForm):
         return ano
 
 
-class PassageiroForm(forms.ModelForm):
+class PassageiroForm(ContatoForm):
     class Meta:
         model = Passageiro
         fields = '__all__'
+        labels = {'documento': 'CPF'}
+        widgets = {'documento': campo_com_mascara('cpf')}
+
+    def clean_documento(self):
+        return self.limpar_cpf('documento')
+
+
+class EnderecoForm(forms.ModelForm):
+    class Meta:
+        model = Endereco
+        fields = [
+            'titulo', 'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'latitude', 'longitude',
+        ]
+        widgets = {'cep': forms.TextInput(attrs={
+            'inputmode': 'numeric', 'autocomplete': 'postal-code', 'placeholder': '00000-000',
+        })}
+
+    def clean_cep(self):
+        cep = self.cleaned_data['cep']
+        if not cep:
+            return ''
+        if not re.fullmatch(r'[0-9]{5}-?[0-9]{3}', cep):
+            raise forms.ValidationError('Informe um CEP com 8 dígitos.')
+        return f'{cep[:5]}-{cep[-3:]}'
+
+
+EnderecoFormSet = generic_inlineformset_factory(Endereco, form=EnderecoForm, extra=0)
 
 
 class ViagemForm(forms.ModelForm):

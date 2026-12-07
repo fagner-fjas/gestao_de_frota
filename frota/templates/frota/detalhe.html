@@ -4,7 +4,8 @@
 {% block conteudo %}
 <h1 class="mb-6 text-title-xs font-semibold text-gray-800">{{ nome|capfirst }} #{{ object.pk }}</h1>
 
-<div class="cartao max-w-3xl">
+<div class="{% block layout_detalhe %}max-w-3xl{% endblock %}">
+<div class="cartao">
   <dl class="divide-y divide-gray-100">
     {% for rotulo, valor in dados %}
       <div class="grid grid-cols-1 gap-1 py-3 sm:grid-cols-3 sm:gap-4">
@@ -27,5 +28,7 @@
     {% if not object.programacao_recorrente_id %}<a href="{% url url_base|add:'_excluir' object.pk %}" class="botao-perigo">Excluir</a>{% endif %}
     <a href="{% url url_base|add:'_lista' %}" class="botao-secundario">Voltar à lista</a>
   </div>
+</div>
+{% block painel_lateral %}{% endblock %}
 </div>
 {% endblock %}

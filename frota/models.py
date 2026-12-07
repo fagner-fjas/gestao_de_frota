@@ -1,8 +1,10 @@
 from decimal import Decimal
 
 from django.conf import settings
+from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
 
@@ -42,11 +44,17 @@ class Motorista(models.Model):
     cpf = models.CharField('CPF', max_length=14, unique=True)
     data_nascimento = models.DateField('data de nascimento')
     cnh_numero = models.CharField('Nº da CNH', max_length=11, unique=True)
-    cnh_categoria = models.CharField('categoria da CNH', max_length=1, choices=CategoriaCNH.choices)
+    cnh_categoria = models.CharField(
+        'categorias da CNH', max_length=5,
+        validators=[RegexValidator(
+            r'^(?=[A-E])A?B?C?D?E?\Z', 'Informe categorias de CNH válidas, de A a E.',
+        )],
+    )
     cnh_validade = models.DateField('validade da CNH')
     telefone = models.CharField(max_length=20)
     email = models.EmailField('e-mail', blank=True)
     ativo = models.BooleanField(default=True)
+    enderecos = GenericRelation('Endereco')
 
     class Meta:
         ordering = ['nome']
@@ -56,6 +64,9 @@ class Motorista(models.Model):
     def clean(self):
         if self.cnh_validade and self.cnh_validade < timezone.localdate():
             raise ValidationError({'cnh_validade': 'CNH vencida.'})
+
+    def get_cnh_categoria_display(self):
+        return ', '.join(self.cnh_categoria)
 
     def __str__(self):
         return self.nome
@@ -83,6 +94,7 @@ class Veiculo(models.Model):
         INATIVO = 'INATIVO', 'Inativo'
 
     placa = models.CharField(max_length=8, unique=True)
+    nome = models.CharField(max_length=100, blank=True)
     marca = models.CharField(max_length=50)
     modelo = models.CharField(max_length=50)
     ano = models.PositiveIntegerField('ano de fabricação')
@@ -110,6 +122,7 @@ class Passageiro(models.Model):
     telefone = models.CharField(max_length=20)
     email = models.EmailField('e-mail', blank=True)
     ativo = models.BooleanField(default=True)
+    enderecos = GenericRelation('Endereco')
 
     class Meta:
         ordering = ['nome']
@@ -119,6 +132,62 @@ class Passageiro(models.Model):
     def __str__(self):
         return self.nome
 
+
+
+class Endereco(models.Model):
+    UFS = (
+        'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS',
+        'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC',
+        'SP', 'SE', 'TO',
+    )
+
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE, null=True, blank=True)
+    object_id = models.PositiveBigIntegerField(null=True, blank=True)
+    proprietario = GenericForeignKey()
+    titulo = models.CharField('título', max_length=100, blank=True)
+    cep = models.CharField('CEP', max_length=9, blank=True, validators=[
+        RegexValidator(r'^[0-9]{5}-[0-9]{3}\Z', 'Informe um CEP com 8 dígitos.'),
+    ])
+    logradouro = models.CharField('logradouro (rua, avenida etc.)', max_length=255)
+    numero = models.CharField('número', max_length=20, blank=True)
+    bairro = models.CharField(max_length=120, blank=True)
+    cidade = models.CharField(max_length=120, blank=True)
+    uf = models.CharField('UF', max_length=2, choices=[(uf, uf) for uf in UFS], blank=True)
+    latitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
+
+    class Meta:
+        ordering = ['pk']
+        verbose_name = 'endereço'
+        verbose_name_plural = 'endereços'
+        indexes = [models.Index(fields=['content_type', 'object_id'], name='frota_endereco_proprietario')]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(content_type__isnull=True, object_id__isnull=True)
+                | models.Q(content_type__isnull=False, object_id__isnull=False),
+                name='frota_endereco_proprietario_completo',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(latitude__isnull=True, longitude__isnull=True)
+                | models.Q(latitude__isnull=False, longitude__isnull=False),
+                name='frota_endereco_coordenadas_completas',
+            ),
+        ]
+
+    def clean(self):
+        if self.latitude is None and self.longitude is not None:
+            raise ValidationError({'latitude': 'Informe também a latitude.'})
+        if self.longitude is None and self.latitude is not None:
+            raise ValidationError({'longitude': 'Informe também a longitude.'})
+
+    def __str__(self):
+        return self.titulo or self.logradouro
 
 
 class ProgramacaoRecorrente(models.Model):

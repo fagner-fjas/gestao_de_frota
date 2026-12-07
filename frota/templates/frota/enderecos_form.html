@@ -1,0 +1,14 @@
+<section class="mt-6 space-y-4 border-t border-gray-200 pt-5" data-enderecos>
+  <h2 class="font-semibold text-gray-800">Endereços</h2>
+  {{ enderecos.management_form }}
+  {{ enderecos.non_form_errors }}
+  <div class="space-y-4" data-lista-enderecos>
+    {% for endereco_form in enderecos %}
+      {% include 'frota/endereco_campos.html' with endereco_form=endereco_form acordeao=enderecos_em_acordeao only %}
+    {% endfor %}
+  </div>
+  <template data-novo-endereco>
+    {% include 'frota/endereco_campos.html' with endereco_form=enderecos.empty_form acordeao=enderecos_em_acordeao only %}
+  </template>
+  <button type="button" class="botao-secundario" data-adicionar-endereco>Adicionar endereço</button>
+</section>
