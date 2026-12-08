@@ -4,6 +4,7 @@
 {% block head %}
   {% if enderecos != None %}
     {% include 'frota/maplibre.html' %}
+    <script defer src="{% static 'frota/consulta_cep.js' %}"></script>
     <script defer src="{% static 'frota/enderecos.js' %}"></script>
   {% endif %}
   {% if url_base == 'motorista' or url_base == 'passageiro' %}
@@ -13,7 +14,7 @@
 {% block conteudo %}
 <h1 class="mb-6 text-title-xs font-semibold text-gray-800">{% if object %}Editar{% else %}Cadastrar{% endif %} {{ nome }}</h1>
 
-<form method="post" class="cartao max-w-3xl">
+<form method="post" class="{% block classe_form %}cartao max-w-3xl{% endblock %}">
   {% csrf_token %}
 
   {% if form.non_field_errors %}
@@ -22,6 +23,7 @@
     </div>
   {% endif %}
 
+  {% block campos_form %}
   <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
     {% for campo in form %}
       <div class="{% if campo.field.widget.allow_multiple_selected or campo.name == 'observacoes' %}md:col-span-2{% endif %}">
@@ -59,12 +61,14 @@
   {% if enderecos != None %}
     {% include 'frota/enderecos_form.html' %}
   {% endif %}
+  {% endblock %}
 
   <div class="mt-6 flex gap-3">
     <button type="submit" class="botao-primario">Salvar</button>
     <a href="{% url url_base|add:'_lista' %}" class="botao-secundario">Cancelar</a>
   </div>
 </form>
+{% block apos_form %}{% endblock %}
 <script>
 // Aprimoramento progressivo: checkbox nativo permanece disponível sem JavaScript.
 document.addEventListener('DOMContentLoaded', () => {

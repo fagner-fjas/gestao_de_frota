@@ -43,6 +43,8 @@
   const camada = L.layerGroup().addTo(mapa);
   let ajustarVisaoInicial = true;
   let carregando = false;
+  let visaoInicial = [mapa.getCenter(), mapa.getZoom()];
+  adicionarBotaoVisaoMapa(mapa, () => mapa.setView(...visaoInicial));
 
   function popupVeiculo(v) {
     // textContent previne injeção de HTML a partir de nomes externos do GPS.
@@ -123,7 +125,8 @@
       lista.appendChild(vazio);
     }
     if (ajustarVisaoInicial && pontos.length) {
-      mapa.fitBounds(L.latLngBounds(pontos).pad(0.2), { maxZoom: 15 });
+      mapa.fitBounds(L.latLngBounds(pontos).pad(0.2), { maxZoom: 15, animate: false });
+      visaoInicial = [mapa.getCenter(), mapa.getZoom()];
       ajustarVisaoInicial = false;
     }
     status.textContent = `Consulta realizada: ${hora(dados.consultado_em)} · Atualização a cada 60 segundos`;

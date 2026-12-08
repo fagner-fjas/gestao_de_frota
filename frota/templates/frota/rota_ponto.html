@@ -1,0 +1,33 @@
+<dialog class="percurso-modal cartao" data-modal-ponto aria-labelledby="titulo-modal-ponto">
+  <form method="dialog" class="space-y-4">
+    <h2 id="titulo-modal-ponto" class="font-semibold text-gray-800">Ponto do percurso</h2>
+    <div class="space-y-2" data-busca-endereco data-url="{% url 'rota_buscar_enderecos' %}">
+      <label class="rotulo" for="busca-endereco-ponto">Endereço cadastrado</label>
+      <input id="busca-endereco-ponto" class="campo" type="text" role="combobox" autocomplete="off"
+             aria-autocomplete="list" aria-controls="resultados-endereco-ponto" aria-expanded="false"
+             maxlength="100" placeholder="Início do título, rua, cidade ou CEP">
+      <ul id="resultados-endereco-ponto" class="percurso-busca-resultados rounded-lg border border-gray-200"
+          role="listbox" aria-label="Endereços encontrados" hidden></ul>
+      <p class="text-sm text-gray-600" data-status-busca role="status"></p>
+      <button type="button" class="botao-secundario" data-trocar-por-novo-endereco hidden>Cadastrar novo endereço</button>
+    </div>
+    <div class="space-y-3" data-novo-endereco-ponto>
+      <fieldset class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <legend class="rotulo">Dados do endereço</legend>
+        {% for campo in endereco_form %}
+          {% include 'frota/endereco_campo.html' with campo=campo only %}
+        {% endfor %}
+      </fieldset>
+      <button type="button" class="botao-secundario" data-abrir-mapa-ponto aria-expanded="false"
+              aria-controls="mapa-ponto-percurso">Marcar no mapa</button>
+      <div class="percurso-mapa-modal relative z-0 rounded-lg" id="mapa-ponto-percurso"
+           aria-label="Mapa para marcar a localização do ponto" hidden></div>
+      <p class="text-sm text-gray-600" data-status-mapa-ponto role="status" hidden></p>
+    </div>
+    <p class="text-sm text-error-600" data-erro-ponto role="alert" hidden></p>
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="botao-primario">Salvar ponto</button>
+      <button type="button" class="botao-secundario" data-cancelar-ponto>Cancelar</button>
+    </div>
+  </form>
+</dialog>

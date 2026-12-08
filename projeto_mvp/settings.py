@@ -80,6 +80,8 @@ TRACCAR_API_TOKEN = os.environ.get(
     "TRACCAR_API_TOKEN", ""
 )
 
+OSRM_URL = os.environ.get('OSRM_URL', 'https://routing.openstreetmap.de/routed-car')
+
 LANGUAGE_CODE = 'pt-br'
 TIME_ZONE = 'America/Fortaleza'
 USE_I18N = True

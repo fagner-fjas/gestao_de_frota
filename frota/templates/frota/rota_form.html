@@ -1,0 +1,73 @@
+{% extends 'frota/form.html' %}
+{% load static %}
+
+{% block head %}
+  {% include 'frota/maplibre.html' %}
+  <link rel="stylesheet" href="{% static 'frota/detalhe_com_mapa.css' %}">
+  <link rel="stylesheet" href="{% static 'frota/percurso.css' %}">
+  <script defer src="{% static 'frota/consulta_cep.js' %}"></script>
+  <script defer src="{% static 'frota/mapa_percurso.js' %}"></script>
+  <script defer src="{% static 'frota/busca_enderecos.js' %}"></script>
+  <script defer src="{% static 'frota/pontos_rota.js' %}"></script>
+{% endblock %}
+
+{% block classe_form %}cartao{% endblock %}
+
+{% block campos_form %}
+<div class="detalhe-com-mapa" data-form-percurso data-roteamento-url="{% url 'rota_calcular_percurso' %}">
+  <div class="min-w-0 space-y-5">
+    {% include 'frota/rota_campo.html' with campo=form.nome only %}
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div>
+        {% include 'frota/rota_campo.html' with campo=form.distancia_km only %}
+        <button type="button" class="botao-secundario mt-2" data-aplicar-distancia-roteada hidden>Usar distância calculada</button>
+      </div>
+      <div>
+        {% include 'frota/rota_campo.html' with campo=form.duracao_minutos only %}
+        <button type="button" class="botao-secundario mt-2" data-aplicar-duracao-roteada hidden>Usar tempo estimado</button>
+      </div>
+    </div>
+    {% include 'frota/rota_campo.html' with campo=form.observacoes only %}
+    <label class="flex items-center gap-2 text-sm font-medium text-gray-700">
+      {{ form.ativa }} {{ form.ativa.label }}
+    </label>
+
+    <section class="space-y-3" aria-labelledby="titulo-percurso">
+      <h2 id="titulo-percurso" class="font-semibold text-gray-800">Pontos do percurso</h2>
+      <p class="text-sm text-gray-600">O primeiro ponto é a saída e o último é a chegada.</p>
+      {{ form.percurso }}
+      {% for erro in form.percurso.errors %}<p class="text-sm text-error-600">{{ erro }}</p>{% endfor %}
+      <ol class="space-y-2" data-lista-percurso></ol>
+      <template data-modelo-item>
+        <li class="percurso-item rounded-lg border border-gray-200 p-3">
+          <div class="min-w-0">
+            <span class="text-xs text-gray-500" data-posicao></span>
+            <div class="font-medium text-gray-800" data-nome></div>
+            <span class="text-xs text-gray-500" data-localizacao></span>
+          </div>
+          <div class="percurso-acoes">
+            <button type="button" class="botao-secundario" data-acao="subir" title="Mover para cima">↑</button>
+            <button type="button" class="botao-secundario" data-acao="descer" title="Mover para baixo">↓</button>
+            <button type="button" class="botao-secundario" data-acao="editar">Editar</button>
+            <button type="button" class="botao-perigo" data-acao="remover">Remover</button>
+          </div>
+        </li>
+      </template>
+      <button type="button" class="botao-secundario" data-adicionar-ponto>Adicionar ponto do percurso</button>
+      <p class="sr-only" data-percurso-aviso aria-live="polite"></p>
+    </section>
+  </div>
+
+  <section class="min-w-0 space-y-3" aria-labelledby="titulo-mapa-percurso">
+    <h2 id="titulo-mapa-percurso" class="font-semibold text-gray-800">Mapa do percurso</h2>
+    <div class="mapa-enderecos relative z-0 rounded-lg" data-mapa-percurso aria-label="Mapa do percurso da rota"></div>
+    <p class="text-sm text-gray-600" data-status-percurso role="status"></p>
+    {% include 'frota/distancias_percurso.html' %}
+  </section>
+</div>
+{% endblock %}
+
+{% block apos_form %}
+  {{ enderecos_percurso|json_script:"enderecos-percurso" }}
+  {% include 'frota/rota_ponto.html' %}
+{% endblock %}

@@ -1,0 +1,23 @@
+.mapa-visao-inicial {
+  display: grid;
+  width: 2.125rem;
+  height: 2.125rem;
+  place-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: .375rem;
+  background: #fff;
+  box-shadow: 0 1px 4px #0003;
+  color: #1e293b;
+  cursor: pointer;
+  font: 600 1.35rem/1 system-ui, sans-serif;
+  pointer-events: auto;
+}
+
+.mapa-visao-inicial:hover {
+  background: #f1f5f9;
+}
+
+.mapa-visao-inicial:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}

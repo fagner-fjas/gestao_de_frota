@@ -1,3 +1,7 @@
+import json
+import re
+from decimal import Decimal, ROUND_HALF_UP
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -7,14 +11,17 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.utils.dateparse import parse_date
 from django.db.models.deletion import ProtectedError
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
-from .forms import EnderecoFormSet, MotoristaForm, PassageiroForm, RotaForm, VeiculoForm, ViagemForm
-from .models import Motorista, Passageiro, Rota, Veiculo, Viagem
+from .forms import (
+    EnderecoForm, EnderecoFormSet, MotoristaForm, PassageiroForm, RotaForm, VeiculoForm, ViagemForm,
+)
+from .models import Endereco, Motorista, Passageiro, PontoRota, Rota, Veiculo, Viagem
+from .services.roteamento import ErroRoteamento, calcular_percurso, coordenada_valida, coordenadas_endereco
 
 def valor_campo(obj, campo):
     display = getattr(obj, f'get_{campo}_display', None)  
@@ -70,13 +77,14 @@ class ListaBase(LoginRequiredMixin, ContextoModelo, ListView):
 class DetalheBase(LoginRequiredMixin, ContextoModelo, DetailView):
     template_name = 'frota/detalhe.html'
     campos_extra = []   
+    campos_ocultos = ('id',)
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
         obj = self.object
         dados = [
             (campo.verbose_name, valor_campo(obj, campo.name))
-            for campo in obj._meta.fields if campo.name != 'id'
+            for campo in obj._meta.fields if campo.name not in self.campos_ocultos
         ]
         dados += [(titulo, valor_campo(obj, campo)) for campo, titulo in self.campos_extra]
         contexto['dados'] = dados
@@ -116,6 +124,11 @@ class CadastroComEnderecos:
             resposta = super().form_valid(form)
             enderecos.instance = self.object
             enderecos.save()
+            for endereco, campos in enderecos.changed_objects:
+                if 'titulo' in campos:
+                    PontoRota.objects.filter(endereco=endereco).update(nome=endereco.titulo)
+                    Rota.objects.filter(endereco_origem=endereco).update(origem=endereco.titulo)
+                    Rota.objects.filter(endereco_destino=endereco).update(destino=endereco.titulo)
         return resposta
 
 
@@ -126,7 +139,12 @@ class ExcluirBase(LoginRequiredMixin, ContextoModelo, DeleteView):
         self.object = self.get_object()
         url_base = self.model._meta.model_name
         try:
-            self.object.delete()
+            with transaction.atomic():
+                if isinstance(self.object, (Motorista, Passageiro)):
+                    self.object.enderecos.filter(
+                        pk__in=PontoRota.objects.values('endereco_id'),
+                    ).update(content_type=None, object_id=None)
+                self.object.delete()
         except ProtectedError:
             messages.error(
                 request,
@@ -148,18 +166,157 @@ class RotaLista(ListaBase):
     campos_busca = ['nome', 'origem', 'destino']
 
 
+def dados_endereco(endereco):
+    return {
+        'id': str(endereco.pk),
+        **{campo: getattr(endereco, campo) for campo in EnderecoForm.Meta.fields},
+    }
+
+
+@require_GET
+@login_required
+def buscar_enderecos(request):
+    termo = request.GET.get('q', '').strip()[:100]
+    if len(termo) < 2:
+        return JsonResponse({'enderecos': []})
+
+    cep = termo.replace('-', '')
+    if re.fullmatch(r'[0-9]{2,8}', cep) and len(cep) > 5:
+        cep = f'{cep[:5]}-{cep[5:]}'
+    limite = 15
+    resultados = {}
+    filtros = [('titulo', termo), ('logradouro', termo), ('cidade', termo)]
+    if re.fullmatch(r'[0-9]{2,5}(?:-[0-9]{1,3})?', cep):
+        filtros.insert(0, ('cep', cep))
+    for campo, prefixo in filtros:
+        lote = Endereco.objects.filter(**{f'{campo}__startswith': prefixo}).exclude(
+            pk__in=resultados,
+        ).order_by(campo, 'pk')[:limite - len(resultados)]
+        resultados.update((endereco.pk, dados_endereco(endereco)) for endereco in lote)
+        if len(resultados) == limite:
+            break
+    return JsonResponse({'enderecos': list(resultados.values())})
+
+
+@require_POST
+@login_required
+def calcular_rota(request):
+    try:
+        dados = json.loads(request.body)
+        pontos = dados.get('pontos') if isinstance(dados, dict) else None
+        if not isinstance(pontos, list) or not all(
+            ponto is None or coordenada_valida(ponto) for ponto in pontos
+        ):
+            raise ValueError
+    except ValueError:
+        return JsonResponse({'erro': 'Informe coordenadas válidas para calcular o percurso.'}, status=400)
+
+    try:
+        return JsonResponse(calcular_percurso(pontos))
+    except ErroRoteamento as erro:
+        return JsonResponse({'erro': str(erro)}, status=erro.status)
+
+
 class RotaDetalhe(DetalheBase):
     model = Rota
+    template_name = 'frota/rota_detalhe.html'
+    campos_ocultos = (*DetalheBase.campos_ocultos, 'origem', 'destino', 'endereco_origem', 'endereco_destino')
+
+    def get_queryset(self):
+        return super().get_queryset().select_related('endereco_origem', 'endereco_destino')
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        pontos = self.object.pontos_percurso()
+        contexto['pontos'] = pontos
+        contexto['tem_localizacoes'] = any(
+            ponto.endereco_id and ponto.endereco.latitude is not None
+            for ponto in pontos
+        )
+        return contexto
 
 
-class RotaCriar(CriarBase):
+class CadastroRota:
     model = Rota
     form_class = RotaForm
+    template_name = 'frota/rota_form.html'
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        contexto['endereco_form'] = EnderecoForm(prefix='ponto')
+        try:
+            pontos = json.loads(contexto['form']['percurso'].value())
+        except (TypeError, ValueError):
+            pontos = []
+        ids = set()
+        for ponto in pontos if isinstance(pontos, list) else []:
+            endereco_id = str(ponto.get('endereco_id', '')) if isinstance(ponto, dict) else ''
+            if re.fullmatch(r'[0-9]{1,19}', endereco_id) and int(endereco_id) <= 2**63 - 1:
+                ids.add(int(endereco_id))
+        contexto['enderecos_percurso'] = [
+            dados_endereco(endereco) for endereco in Endereco.objects.filter(pk__in=ids)
+        ]
+        return contexto
+
+    def form_valid(self, form):
+        pontos = form.pontos_validados
+        rota = form.instance
+        if pontos is not None and rota.distancia_km is None:
+            coordenadas = [coordenadas_endereco(endereco) for _, endereco in pontos]
+            erro_calculo = None
+            if all(coordenadas):
+                try:
+                    resultado = calcular_percurso(coordenadas)
+                    total = resultado['distancia_total_m']
+                    rota.distancia_km = (Decimal(str(total)) / 1000).quantize(
+                        Decimal('0.1'), rounding=ROUND_HALF_UP,
+                    )
+                except ErroRoteamento as erro:
+                    erro_calculo = str(erro)
+            if rota.distancia_km is None:
+                form.add_error(
+                    'distancia_km',
+                    erro_calculo or 'Marque a localização de todos os pontos ou informe a distância total.',
+                )
+                return self.form_invalid(form)
+
+        with transaction.atomic():
+            if rota.pk:
+                Rota.objects.select_for_update().only('pk').get(pk=rota.pk)
+
+            if pontos is None:
+                if rota.pk and rota.pontos.count() > 2:
+                    form.add_error('percurso', 'Use a lista de pontos para editar este percurso.')
+                    return self.form_invalid(form)
+                pontos = []
+                for campo, nome in (('endereco_origem', rota.origem), ('endereco_destino', rota.destino)):
+                    endereco = getattr(rota, campo)
+                    if endereco is None:
+                        latitude, longitude = form.pontos_marcados.get(campo, (None, None))
+                        endereco = Endereco.objects.create(titulo=nome, latitude=latitude, longitude=longitude)
+                    pontos.append((endereco.titulo, endereco))
+            else:
+                for _, endereco in pontos:
+                    if endereco.pk is None:
+                        endereco.save()
+            rota.origem, rota.endereco_origem = pontos[0]
+            rota.destino, rota.endereco_destino = pontos[-1]
+
+            resposta = super().form_valid(form)
+            rota.pontos.all().delete()
+            PontoRota.objects.bulk_create([
+                PontoRota(rota=rota, ordem=ordem, nome=nome, endereco=endereco)
+                for ordem, (nome, endereco) in enumerate(pontos, start=1)
+            ])
+            return resposta
 
 
-class RotaEditar(EditarBase):
-    model = Rota
-    form_class = RotaForm
+class RotaCriar(CadastroRota, CriarBase):
+    pass
+
+
+class RotaEditar(CadastroRota, EditarBase):
+    pass
 
 
 class RotaExcluir(ExcluirBase):

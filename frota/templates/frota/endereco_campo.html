@@ -1,0 +1,7 @@
+{% load ui %}
+<div {% if campo.name == 'titulo' or campo.name == 'logradouro' %}class="sm:col-span-2"{% endif %}>
+  <label class="rotulo" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+  {{ campo|estilizar }}
+  {% if campo.name == 'cep' %}<p class="mt-1 text-xs text-gray-600" data-cep-status role="status"></p>{% endif %}
+  {% for erro in campo.errors %}<p class="mt-1 text-xs text-error-600">{{ erro }}</p>{% endfor %}
+</div>

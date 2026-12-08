@@ -2,11 +2,11 @@ import re
 from datetime import date, timedelta
 
 from django import forms
-from django.contrib.contenttypes.forms import generic_inlineformset_factory
+from django.contrib.contenttypes.forms import BaseGenericInlineFormSet, generic_inlineformset_factory
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Endereco, Motorista, Passageiro, ProgramacaoRecorrente, Rota, Veiculo, Viagem
+from .models import Endereco, Motorista, Passageiro, PontoRota, ProgramacaoRecorrente, Rota, Veiculo, Viagem
 from .services.agenda import conflitos_de_agenda
 
 
@@ -55,11 +55,96 @@ class ContatoForm(forms.ModelForm):
         return f'({digitos[:2]}) {digitos[2:-4]}-{digitos[-4:]}'
 
 
+def coordenada_ponto(limite):
+    return forms.DecimalField(
+        required=False, min_value=-limite, max_value=limite, max_digits=9,
+        decimal_places=6, widget=forms.HiddenInput,
+    )
+
+
 class RotaForm(forms.ModelForm):
+    percurso = forms.JSONField(required=False, widget=forms.HiddenInput)
+    endereco_origem = forms.ModelChoiceField(
+        queryset=Endereco.objects.all(), required=False,
+    )
+    endereco_destino = forms.ModelChoiceField(
+        queryset=Endereco.objects.all(), required=False,
+    )
+    origem_latitude = coordenada_ponto(90)
+    origem_longitude = coordenada_ponto(180)
+    destino_latitude = coordenada_ponto(90)
+    destino_longitude = coordenada_ponto(180)
+
     class Meta:
         model = Rota
-        fields = '__all__'
+        fields = [
+            'nome', 'origem', 'destino', 'endereco_origem', 'endereco_destino',
+            'distancia_km', 'duracao_minutos', 'observacoes', 'ativa',
+        ]
         widgets = {'observacoes': forms.Textarea(attrs={'rows': 3})}
+        labels = {'origem': 'Nome do ponto de partida', 'destino': 'Nome do ponto de chegada'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['origem'].required = False
+        self.fields['destino'].required = False
+        self.fields['distancia_km'].required = self.is_bound and self.add_prefix('percurso') not in self.data
+        self.pontos_marcados = {}
+        self.pontos_validados = None
+        if not self.is_bound:
+            self.initial['percurso'] = [
+                {'endereco_id': str(ponto.endereco_id)} if ponto.endereco_id else
+                {'novo_endereco': {'titulo': ponto.nome}}
+                for ponto in self.instance.pontos_percurso()
+            ]
+
+    def clean(self):
+        dados = super().clean()
+        if self.add_prefix('percurso') in self.data:
+            if 'percurso' in dados:
+                self.pontos_validados = self.validar_percurso(dados['percurso'])
+                if self.pontos_validados is not None:
+                    dados['origem'] = self.pontos_validados[0][0]
+                    dados['destino'] = self.pontos_validados[-1][0]
+            return dados
+
+        for campo, rotulo in (('origem', 'Ponto de partida'), ('destino', 'Ponto de chegada')):
+            endereco = f'endereco_{campo}'
+            latitude = f'{campo}_latitude'
+            longitude = f'{campo}_longitude'
+            if any(chave not in dados for chave in (campo, endereco, latitude, longitude)):
+                continue
+
+            lat, lng = dados[latitude], dados[longitude]
+            if (lat is None) != (lng is None):
+                self.add_error(endereco, 'Marque novamente o ponto no mapa para obter as duas coordenadas.')
+            elif lat is not None:
+                if dados[endereco]:
+                    self.add_error(endereco, 'Escolha um endereço cadastrado ou marque um ponto no mapa.')
+                    continue
+                self.pontos_marcados[endereco] = (lat, lng)
+                dados[campo] = dados[campo] or rotulo
+            elif dados[endereco]:
+                dados[campo] = dados[campo] or str(dados[endereco])[:100]
+            elif not dados[campo]:
+                self.add_error(campo, 'Informe um nome, escolha um endereço cadastrado ou marque no mapa.')
+        return dados
+
+    def validar_percurso(self, dados):
+        if not isinstance(dados, list) or len(dados) < 2:
+            self.add_error('percurso', 'Adicione pelo menos dois pontos para definir a saída e a chegada.')
+            return None
+
+        pontos = []
+        for indice, dados_ponto in enumerate(dados, start=1):
+            formulario = PontoPercursoForm(dados_ponto if isinstance(dados_ponto, dict) else {})
+            if not formulario.is_valid():
+                for erros in formulario.errors.values():
+                    for erro in erros:
+                        self.add_error('percurso', f'Ponto {indice}: {erro}')
+                continue
+            pontos.append(formulario.ponto)
+        return pontos if len(pontos) == len(dados) else None
 
 
 class MotoristaForm(ContatoForm):
@@ -155,7 +240,43 @@ class EnderecoForm(forms.ModelForm):
         return f'{cep[:5]}-{cep[-3:]}'
 
 
-EnderecoFormSet = generic_inlineformset_factory(Endereco, form=EnderecoForm, extra=0)
+class EnderecoVinculadoFormSet(BaseGenericInlineFormSet):
+    def delete_existing(self, obj, commit=True):
+        if commit and PontoRota.objects.filter(endereco=obj).exists():
+            obj.proprietario = None
+            obj.save(update_fields=['content_type', 'object_id'])
+            return
+        super().delete_existing(obj, commit=commit)
+
+
+EnderecoFormSet = generic_inlineformset_factory(
+    Endereco, form=EnderecoForm, formset=EnderecoVinculadoFormSet, extra=0,
+)
+
+
+class PontoPercursoForm(forms.Form):
+    endereco_id = forms.ModelChoiceField(queryset=Endereco.objects.all(), required=False)
+    novo_endereco = forms.JSONField(required=False, widget=forms.HiddenInput)
+
+    def clean(self):
+        dados = super().clean()
+        if self.errors:
+            return dados
+        endereco = dados.get('endereco_id')
+        novo = dados.get('novo_endereco')
+        if novo is not None:
+            if endereco is not None or not isinstance(novo, dict):
+                raise forms.ValidationError('Escolha um único endereço para este ponto.')
+            formulario = EnderecoForm(novo)
+            if not formulario.is_valid():
+                raise forms.ValidationError([
+                    erro for erros in formulario.errors.values() for erro in erros
+                ])
+            endereco = formulario.save(commit=False)
+        if endereco is None:
+            raise forms.ValidationError('Selecione ou cadastre o endereço do ponto.')
+        self.ponto = endereco.titulo, endereco
+        return dados
 
 
 class ViagemForm(forms.ModelForm):

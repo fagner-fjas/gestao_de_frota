@@ -13,9 +13,17 @@ class Rota(models.Model):
     nome = models.CharField('nome / código', max_length=100, unique=True)
     origem = models.CharField(max_length=100)
     destino = models.CharField(max_length=100)
+    endereco_origem = models.ForeignKey(
+        'Endereco', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='rotas_com_partida', verbose_name='endereço da partida',
+    )
+    endereco_destino = models.ForeignKey(
+        'Endereco', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='rotas_com_chegada', verbose_name='endereço da chegada',
+    )
     distancia_km = models.DecimalField(
         'distância (km)', max_digits=7, decimal_places=1,
-        validators=[MinValueValidator(Decimal('0.1'))],
+        validators=[MinValueValidator(Decimal('0'))],
     )
     duracao_minutos = models.PositiveIntegerField(
         'duração (minutos)', validators=[MinValueValidator(1)],
@@ -30,6 +38,16 @@ class Rota(models.Model):
 
     def __str__(self):
         return f'{self.nome} ({self.origem} → {self.destino})'
+
+    def pontos_percurso(self):
+        pontos = list(self.pontos.select_related('endereco')) if self.pk else []
+        if pontos:
+            return pontos
+        # Compatibilidade com rotas criadas fora do formulário de percurso.
+        return [
+            PontoRota(ordem=1, nome=self.origem, endereco=self.endereco_origem),
+            PontoRota(ordem=2, nome=self.destino, endereco=self.endereco_destino),
+        ] if self.pk else []
 
 
 class Motorista(models.Model):
@@ -144,14 +162,14 @@ class Endereco(models.Model):
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE, null=True, blank=True)
     object_id = models.PositiveBigIntegerField(null=True, blank=True)
     proprietario = GenericForeignKey()
-    titulo = models.CharField('título', max_length=100, blank=True)
-    cep = models.CharField('CEP', max_length=9, blank=True, validators=[
+    titulo = models.CharField('título', max_length=100, db_index=True)
+    cep = models.CharField('CEP', max_length=9, blank=True, db_index=True, validators=[
         RegexValidator(r'^[0-9]{5}-[0-9]{3}\Z', 'Informe um CEP com 8 dígitos.'),
     ])
-    logradouro = models.CharField('logradouro (rua, avenida etc.)', max_length=255)
+    logradouro = models.CharField('logradouro (rua, avenida etc.)', max_length=255, blank=True, db_index=True)
     numero = models.CharField('número', max_length=20, blank=True)
     bairro = models.CharField(max_length=120, blank=True)
-    cidade = models.CharField(max_length=120, blank=True)
+    cidade = models.CharField(max_length=120, blank=True, db_index=True)
     uf = models.CharField('UF', max_length=2, choices=[(uf, uf) for uf in UFS], blank=True)
     latitude = models.DecimalField(
         max_digits=9, decimal_places=6, null=True, blank=True,
@@ -168,6 +186,9 @@ class Endereco(models.Model):
         verbose_name_plural = 'endereços'
         indexes = [models.Index(fields=['content_type', 'object_id'], name='frota_endereco_proprietario')]
         constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(titulo=''), name='frota_endereco_titulo_preenchido',
+            ),
             models.CheckConstraint(
                 condition=models.Q(content_type__isnull=True, object_id__isnull=True)
                 | models.Q(content_type__isnull=False, object_id__isnull=False),
@@ -187,7 +208,28 @@ class Endereco(models.Model):
             raise ValidationError({'longitude': 'Informe também a longitude.'})
 
     def __str__(self):
-        return self.titulo or self.logradouro
+        nome = self.titulo or self.logradouro or self.cidade or self.cep
+        if nome:
+            return nome
+        if self.latitude is not None and self.longitude is not None:
+            return f'{self.latitude}, {self.longitude}'
+        return f'Endereço #{self.pk}' if self.pk else 'Endereço'
+
+
+class PontoRota(models.Model):
+    rota = models.ForeignKey(Rota, on_delete=models.CASCADE, related_name='pontos')
+    ordem = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    nome = models.CharField(max_length=100)
+    endereco = models.ForeignKey(Endereco, on_delete=models.PROTECT)
+
+    class Meta:
+        ordering = ['ordem']
+        constraints = [
+            models.UniqueConstraint(fields=['rota', 'ordem'], name='frota_ponto_rota_ordem_unica'),
+        ]
+
+    def __str__(self):
+        return self.nome
 
 
 class ProgramacaoRecorrente(models.Model):

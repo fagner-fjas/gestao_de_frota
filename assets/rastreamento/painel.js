@@ -50,6 +50,8 @@
   const camada = L.layerGroup().addTo(mapa);
   let ajustarVisao = true;
   let carregando = false;
+  let visaoInicial = [mapa.getCenter(), mapa.getZoom()];
+  adicionarBotaoVisaoMapa(mapa, () => mapa.setView(...visaoInicial));
 
   function popupVeiculo(veiculo, estado) {
     const caixa = document.createElement('div');
@@ -137,7 +139,8 @@
       ? `Exibindo 5 de ${veiculos.length} veículos na lista. Todos os pontos disponíveis aparecem no mapa.`
       : `${veiculos.length} veículo(s) monitorado(s).`;
     if (ajustarVisao && pontos.length) {
-      mapa.fitBounds(L.latLngBounds(pontos).pad(0.25), { maxZoom: 13 });
+      mapa.fitBounds(L.latLngBounds(pontos).pad(0.25), { maxZoom: 13, animate: false });
+      visaoInicial = [mapa.getCenter(), mapa.getZoom()];
       ajustarVisao = false;
     }
     status.textContent = `Consulta: ${hora(dados.consultado_em)} · a cada 60 segundos`;

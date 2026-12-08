@@ -2,14 +2,14 @@
 {% load static l10n %}
 
 {% block head %}
-  <link rel="stylesheet" href="{% static 'frota/passageiro_detalhe.css' %}">
+  <link rel="stylesheet" href="{% static 'frota/detalhe_com_mapa.css' %}">
   {% if tem_localizacoes %}
     {% include 'frota/maplibre.html' %}
     <script defer src="{% static 'frota/mapa_enderecos.js' %}"></script>
   {% endif %}
 {% endblock %}
 
-{% block layout_detalhe %}passageiro-detalhe{% endblock %}
+{% block layout_detalhe %}detalhe-com-mapa{% endblock %}
 
 {% block painel_lateral %}
 <section class="cartao" aria-labelledby="titulo-enderecos">

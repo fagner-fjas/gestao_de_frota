@@ -1,4 +1,4 @@
-.passageiro-detalhe {
+.detalhe-com-mapa {
   display: grid;
   align-items: start;
   gap: 1.5rem;
@@ -9,7 +9,7 @@
 }
 
 @media (min-width: 960px) {
-  .passageiro-detalhe {
+  .detalhe-com-mapa {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }

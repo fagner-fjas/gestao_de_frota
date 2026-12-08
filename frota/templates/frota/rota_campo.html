@@ -1,0 +1,6 @@
+{% load ui %}
+<div>
+  <label for="{{ campo.id_for_label }}" class="rotulo">{{ campo.label }}</label>
+  {{ campo|estilizar }}
+  {% for erro in campo.errors %}<p class="mt-1 text-xs text-error-600">{{ erro }}</p>{% endfor %}
+</div>

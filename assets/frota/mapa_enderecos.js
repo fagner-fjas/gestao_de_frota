@@ -47,9 +47,12 @@ function iniciarMapaEnderecos() {
       popup.setLngLat(coordenadas).addTo(mapa);
     });
   }
-  if (pontos.length > 1) {
-    mapa.fitBounds(limites, { padding: 48, maxZoom: 16, duration: 0 });
+  function restaurarVisao() {
+    mapa.jumpTo({ center: pontos[0].coordenadas, zoom: 16, bearing: 0, pitch: 0 });
+    if (pontos.length > 1) mapa.fitBounds(limites, { padding: 48, maxZoom: 16, duration: 0 });
   }
+  restaurarVisao();
+  adicionarBotaoVisaoMapa(mapa, restaurarVisao);
 }
 
 iniciarMapaEnderecos();

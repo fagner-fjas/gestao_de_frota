@@ -1,0 +1,60 @@
+{% extends 'frota/detalhe.html' %}
+{% load static l10n %}
+
+{% block head %}
+  <link rel="stylesheet" href="{% static 'frota/detalhe_com_mapa.css' %}">
+  <link rel="stylesheet" href="{% static 'frota/percurso.css' %}">
+  {% if tem_localizacoes %}
+    {% include 'frota/maplibre.html' %}
+    <script defer src="{% static 'frota/mapa_percurso.js' %}"></script>
+  {% endif %}
+{% endblock %}
+
+{% block layout_detalhe %}detalhe-com-mapa{% endblock %}
+
+{% block painel_lateral %}
+<section class="cartao" aria-labelledby="titulo-pontos"
+         {% if tem_localizacoes %}data-detalhe-percurso data-roteamento-url="{% url 'rota_calcular_percurso' %}"{% endif %}>
+  <h2 id="titulo-pontos" class="mb-4 font-semibold text-gray-800">Pontos do percurso</h2>
+  {% if tem_localizacoes %}
+    <div class="mapa-enderecos relative z-0 rounded-lg" data-mapa-percurso
+         aria-label="Mapa dos pontos do percurso"></div>
+    <p class="mt-2 text-sm text-gray-600" role="status" data-status-percurso></p>
+    {% csrf_token %}
+    {% include 'frota/distancias_percurso.html' %}
+  {% else %}
+    <p class="text-sm text-gray-600">A rota ainda não tem pontos com localização.</p>
+  {% endif %}
+  <ol class="mt-3 divide-y divide-gray-100 text-sm text-gray-700">
+    {% for ponto in pontos %}
+      {% with endereco=ponto.endereco %}
+        <li class="py-3" data-ponto-percurso data-nome="{{ ponto.nome }}"
+            {% if endereco and endereco.latitude != None and endereco.longitude != None %}
+              data-latitude="{{ endereco.latitude|unlocalize }}" data-longitude="{{ endereco.longitude|unlocalize }}"
+            {% endif %}>
+          <strong>{{ ponto.ordem }} · {% if forloop.first %}Saída{% elif forloop.last %}Chegada{% else %}Intermediário{% endif %}</strong>
+          <div>{{ ponto.nome }}</div>
+          {% if endereco.logradouro and endereco.logradouro|lower != ponto.nome|lower %}
+            <div class="text-gray-600">{{ endereco.logradouro }}{% if endereco.numero %}, {{ endereco.numero }}{% endif %}</div>
+          {% elif endereco.numero %}
+            <div class="text-gray-600">Número {{ endereco.numero }}</div>
+          {% endif %}
+          {% if endereco.bairro or endereco.cidade or endereco.uf or endereco.cep %}
+            <div class="text-gray-600">
+              {% if endereco.bairro %}{{ endereco.bairro }}{% if endereco.cidade or endereco.uf or endereco.cep %} · {% endif %}{% endif %}
+              {% if endereco.cidade %}{{ endereco.cidade }}{% endif %}{% if endereco.uf %}{% if endereco.cidade %} - {% endif %}{{ endereco.uf }}{% endif %}
+              {% if endereco.cep %}{% if endereco.cidade or endereco.uf %} · {% endif %}CEP {{ endereco.cep }}{% endif %}
+            </div>
+          {% endif %}
+          {% if endereco and endereco.latitude != None and endereco.longitude != None %}
+            <button type="button" class="mt-2 underline" data-mostrar-endereco disabled
+                    aria-label="Mostrar {{ ponto.nome }} no mapa">Mostrar no mapa</button>
+          {% else %}
+            <p class="mt-1 text-gray-500">Sem localização marcada</p>
+          {% endif %}
+        </li>
+      {% endwith %}
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

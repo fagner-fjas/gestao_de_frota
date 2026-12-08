@@ -12,6 +12,8 @@ urlpatterns = [
 
     # Rotas
     path('rotas/', views.RotaLista.as_view(), name='rota_lista'),
+    path('rotas/calcular-percurso/', views.calcular_rota, name='rota_calcular_percurso'),
+    path('rotas/buscar-enderecos/', views.buscar_enderecos, name='rota_buscar_enderecos'),
     path('rotas/nova/', views.RotaCriar.as_view(), name='rota_nova'),
     path('rotas/<int:pk>/', views.RotaDetalhe.as_view(), name='rota_detalhe'),
     path('rotas/<int:pk>/editar/', views.RotaEditar.as_view(), name='rota_editar'),
