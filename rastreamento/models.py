@@ -39,3 +39,40 @@ class DispositivoGPS(models.Model):
 
     def __str__(self):
         return f"{self.nome} (Traccar #{self.traccar_id})"
+
+
+class HistoricoAssociacaoGPS(models.Model):
+    """Intervalo confirmado de vínculo entre veículo e rastreador.
+
+    Os intervalos são semiabertos [inicio, fim); fim nulo indica vínculo aberto.
+    As alterações normais são feitas pelo serviço transacional de associações.
+    Nenhuma coordenada GPS é armazenada no Django.
+    """
+
+    dispositivo = models.ForeignKey(
+        DispositivoGPS, on_delete=models.PROTECT, related_name='historico_associacoes',
+    )
+    veiculo = models.ForeignKey(
+        'frota.Veiculo', on_delete=models.PROTECT, related_name='historico_gps',
+    )
+    traccar_id = models.PositiveBigIntegerField(editable=False)
+    inicio = models.DateTimeField('início confirmado')
+    fim = models.DateTimeField('fim do vínculo', null=True, blank=True)
+
+    class Meta:
+        ordering = ('inicio', 'pk')
+        verbose_name = 'histórico de associação GPS'
+        verbose_name_plural = 'históricos de associação GPS'
+        indexes = [
+            models.Index(fields=['veiculo', 'inicio'], name='histgps_veiculo_inicio'),
+            models.Index(fields=['dispositivo', 'inicio'], name='histgps_disp_inicio'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(fim__isnull=True) | models.Q(fim__gte=models.F('inicio')),
+                name='histgps_intervalo_valido',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.veiculo} / GPS #{self.traccar_id} desde {self.inicio}'

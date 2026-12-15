@@ -321,6 +321,8 @@ class Viagem(models.Model):
         related_name='viagens_confirmadas',
     )
     data_hora_partida = models.DateTimeField('data e hora de partida', db_index=True)
+    iniciada_em = models.DateTimeField('início real', null=True, blank=True, editable=False)
+    finalizada_em = models.DateTimeField('término real', null=True, blank=True, editable=False)
     rota = models.ForeignKey(Rota, on_delete=models.PROTECT)
     veiculo = models.ForeignKey(Veiculo, on_delete=models.PROTECT, verbose_name='veículo')
     motorista = models.ForeignKey(Motorista, on_delete=models.PROTECT)
@@ -333,10 +335,18 @@ class Viagem(models.Model):
         ordering = ['data_hora_partida']
         verbose_name = 'viagem'
         verbose_name_plural = 'viagens'
-        constraints = [models.UniqueConstraint(
-            fields=['programacao_recorrente', 'data_programada'],
-            name='unica_viagem_por_programacao_data',
-        )]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['programacao_recorrente', 'data_programada'],
+                name='unica_viagem_por_programacao_data',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(iniciada_em__isnull=True)
+                | models.Q(finalizada_em__isnull=True)
+                | models.Q(finalizada_em__gte=models.F('iniciada_em')),
+                name='viagem_intervalo_real_valido',
+            ),
+        ]
 
     @property
     def total_passageiros(self):

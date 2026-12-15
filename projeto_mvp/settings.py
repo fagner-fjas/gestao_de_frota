@@ -80,6 +80,8 @@ TRACCAR_API_TOKEN = os.environ.get(
     "TRACCAR_API_TOKEN", ""
 )
 
+TRACCAR_HISTORICO_LIMITE_POSICOES = int(os.environ.get('TRACCAR_HISTORICO_LIMITE_POSICOES', '50000'))
+
 OSRM_URL = os.environ.get('OSRM_URL', 'https://routing.openstreetmap.de/routed-car')
 
 LANGUAGE_CODE = 'pt-br'
