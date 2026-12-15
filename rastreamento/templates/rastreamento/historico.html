@@ -1,87 +1,117 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block titulo %}Histórico de localização{% endblock %}
-{% block conteudo %}
+{% block head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="{% static 'rastreamento/historico.css' %}">
-
-<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
-  <div>
-    <h1 class="text-title-xs font-semibold text-gray-800">Histórico de localização</h1>
-    <p class="mt-1 text-sm text-gray-500">Consulte os deslocamentos registrados de um veículo.</p>
-  </div>
+{% endblock %}
+{% block conteudo %}
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-title-xs font-semibold text-gray-800">Histórico de localização</h1>
   <a class="botao-secundario" href="{% url 'rastreamento' %}">Mapa da Frota</a>
 </div>
 
 <div id="historico-gps" data-dados-url="{% url 'historico_dados' %}"
      data-viagens-url="{% url 'historico_viagens' %}">
-  <form id="historico-form" class="cartao mb-5" method="get" action="{% url 'historico_dados' %}">
-    <div class="historico-filtros">
-      <div>
-        <label for="historico-veiculo" class="mb-1 block text-sm font-medium">Veículo</label>
-        <select id="historico-veiculo" name="veiculo_id" class="historico-campo" required>
-          <option value="">Selecione o veículo</option>
-          {% for veiculo in veiculos %}
-            <option value="{{ veiculo.pk }}">{{ veiculo.placa }} — {{ veiculo.modelo }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <fieldset>
-        <legend class="mb-1 block text-sm font-medium">Tipo de consulta</legend>
-        <div class="historico-modos">
-          <label><input type="radio" name="modo" value="periodo" checked> Por período</label>
-          <label><input type="radio" name="modo" value="viagem"> Por viagem</label>
-        </div>
-      </fieldset>
-    </div>
-    <div id="historico-periodo" class="historico-filtros mt-4">
-      <div>
-        <label for="historico-inicio" class="mb-1 block text-sm font-medium">Início</label>
-        <input type="datetime-local" id="historico-inicio" name="inicio" class="historico-campo"
-               value="{{ inicio_hoje }}" max="{{ agora_local }}" required>
-      </div>
-      <div>
-        <label for="historico-fim" class="mb-1 block text-sm font-medium">Fim</label>
-        <input type="datetime-local" id="historico-fim" name="fim" class="historico-campo"
-               value="{{ agora_local }}" max="{{ agora_local }}" required>
-      </div>
-      <p class="text-xs text-gray-500 historico-linha">Horário de Brasília (America/Fortaleza). Período máximo de 31 dias.</p>
-    </div>
-    <div id="historico-viagem-bloco" class="mt-4" hidden>
-      <label for="historico-viagem" class="mb-1 block text-sm font-medium">Viagem</label>
-      <select id="historico-viagem" name="viagem_id" class="historico-campo" disabled>
-        <option value="">Selecione um veículo</option>
-      </select>
-      <div class="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" id="historico-mais-viagens" class="botao-secundario" hidden>Carregar viagens anteriores</button>
-        <span id="historico-viagens-status" class="text-xs text-gray-500" role="status" aria-live="polite"></span>
-      </div>
-    </div>
-    <button id="historico-consultar" type="submit" class="botao-primario mt-4">Consultar histórico</button>
-  </form>
-
-  <div id="historico-alerta" class="historico-alerta mb-4" role="alert" hidden></div>
-  <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 mb-5">
-    <div class="cartao"><p class="text-sm text-gray-500">Posições válidas</p><p id="historico-total" class="mt-1 text-title-sm font-semibold text-gray-800">—</p></div>
-    <div class="cartao"><p class="text-sm text-gray-500">Primeiro registro</p><p id="historico-primeiro" class="mt-1 font-semibold text-gray-800">—</p></div>
-    <div class="cartao"><p class="text-sm text-gray-500">Último registro</p><p id="historico-ultimo" class="mt-1 font-semibold text-gray-800">—</p></div>
+  <div class="historico-retorno">
+    <p id="historico-status" class="historico-status" role="status" aria-live="polite">Selecione um veículo e consulte o histórico.</p>
+    <p id="historico-pontos-status" class="historico-ajuda" role="status" aria-live="polite" hidden></p>
+    <div id="historico-alerta" class="historico-alerta" role="alert" hidden></div>
   </div>
-  <div class="cartao">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-lg font-semibold text-gray-800">Trajeto registrado</h2>
-      <span id="historico-status" class="text-sm text-gray-500" role="status" aria-live="polite">Selecione os filtros e consulte.</span>
+  <div class="historico-workspace">
+    <div id="historico-mapa" aria-label="Mapa do histórico de localização"></div>
+
+    <button type="button" id="historico-abrir-filtros" class="historico-abrir historico-abrir-filtros"
+            aria-controls="historico-painel-filtros" aria-expanded="true" hidden>☰ Filtros</button>
+    <aside id="historico-painel-filtros" class="historico-painel historico-painel-filtros" aria-label="Filtros e registros">
+      <header class="historico-painel-cabecalho">
+        <h2>Consultar histórico</h2>
+        <button type="button" id="historico-fechar-filtros" class="historico-icone" aria-label="Recolher filtros" title="Recolher filtros">‹</button>
+      </header>
+      <div class="historico-painel-corpo">
+        <form id="historico-form" method="get" action="{% url 'historico_dados' %}">
+          <label for="historico-veiculo" class="historico-label">Veículo</label>
+          <select id="historico-veiculo" name="veiculo_id" class="historico-campo" required>
+            <option value="">Selecione o veículo</option>
+            {% for veiculo in veiculos %}
+              <option value="{{ veiculo.pk }}">{{ veiculo.placa }} — {{ veiculo.nome|default:veiculo.modelo }}</option>
+            {% endfor %}
+          </select>
+          <fieldset class="historico-modos">
+            <legend class="sr-only">Tipo de consulta</legend>
+            <label><input type="radio" name="modo" value="periodo" checked><span>Por período</span></label>
+            <label><input type="radio" name="modo" value="viagem"><span>Por viagem</span></label>
+          </fieldset>
+          <div id="historico-periodo" class="historico-datas">
+            <label for="historico-inicio" class="historico-label">Início</label>
+            <input type="datetime-local" id="historico-inicio" name="inicio" class="historico-campo"
+                   value="{{ inicio_hoje }}" max="{{ agora_local }}" required>
+            <label for="historico-fim" class="historico-label">Fim</label>
+            <input type="datetime-local" id="historico-fim" name="fim" class="historico-campo"
+                   value="{{ agora_local }}" max="{{ agora_local }}" required>
+            <p class="historico-ajuda">Horário de Brasília · até 31 dias por consulta.</p>
+          </div>
+          <div id="historico-viagem-bloco" hidden>
+            <input type="hidden" name="viagem_id" id="historico-viagem" disabled>
+            <div class="historico-secao-titulo"><h3>Viagens realizadas</h3><span id="historico-viagens-contagem"></span></div>
+            <p id="historico-viagens-status" class="historico-ajuda" role="status" aria-live="polite">Selecione um veículo.</p>
+            <div id="historico-lista-viagens" class="historico-lista" aria-label="Viagens do veículo"></div>
+            <button type="button" id="historico-mais-viagens" class="historico-secundario" hidden>Carregar viagens anteriores</button>
+          </div>
+          <button id="historico-consultar" type="submit" class="historico-primario" disabled>Consultar histórico</button>
+        </form>
+        <section id="historico-trechos-bloco" class="historico-trechos" aria-labelledby="historico-trechos-titulo" hidden>
+          <div class="historico-secao-titulo">
+            <h3 id="historico-trechos-titulo">Trechos registrados</h3>
+            <span id="historico-trechos-contagem" class="historico-contagem"></span>
+          </div>
+          <p class="historico-ajuda">Trechos representam sequências contínuas de GPS, não viagens independentes.</p>
+          <button type="button" id="historico-todos-trechos" class="historico-item historico-todos" aria-pressed="true">Visualizar todos os trechos</button>
+          <div id="historico-lista-trechos" class="historico-lista" aria-label="Trechos GPS"></div>
+          <button type="button" id="historico-mais-trechos" class="historico-secundario" hidden>Mostrar mais trechos</button>
+        </section>
+      </div>
+    </aside>
+
+    <button type="button" id="historico-abrir-detalhes" class="historico-abrir historico-abrir-detalhes"
+            aria-controls="historico-painel-detalhes" aria-expanded="false" hidden>Detalhes</button>
+    <aside id="historico-painel-detalhes" class="historico-painel historico-painel-detalhes" aria-label="Detalhes do histórico" hidden>
+      <header class="historico-painel-cabecalho">
+        <h2 id="historico-detalhes-titulo">Detalhes do histórico</h2>
+        <button type="button" id="historico-fechar-detalhes" class="historico-icone" aria-label="Recolher detalhes" title="Recolher detalhes">›</button>
+      </header>
+      <div class="historico-painel-corpo">
+        <dl class="historico-detalhes">
+          <div><dt>Veículo</dt><dd id="historico-detalhe-veiculo">—</dd></div>
+          <div id="historico-detalhe-viagem" hidden><dt>Viagem</dt><dd id="historico-detalhe-rota">—</dd></div>
+          <div id="historico-detalhe-motorista-bloco" hidden><dt>Motorista vinculado</dt><dd id="historico-detalhe-motorista">—</dd></div>
+          <div id="historico-detalhe-origem-bloco" hidden><dt>Origem planejada</dt><dd id="historico-detalhe-origem">—</dd></div>
+          <div id="historico-detalhe-destino-bloco" hidden><dt>Destino planejado</dt><dd id="historico-detalhe-destino">—</dd></div>
+          <div id="historico-detalhe-intervalo-viagem-bloco" hidden><dt>Intervalo efetivo da consulta por viagem</dt><dd id="historico-detalhe-intervalo-viagem">—</dd></div>
+          <div id="historico-detalhe-duracao-viagem-bloco" hidden><dt>Tempo da viagem no intervalo consultado</dt><dd id="historico-detalhe-duracao-viagem">—</dd></div>
+          <div><dt>Primeiro registro GPS</dt><dd id="historico-primeiro">—</dd></div>
+          <div><dt>Último registro GPS</dt><dd id="historico-ultimo">—</dd></div>
+          <div><dt>Intervalo entre registros</dt><dd id="historico-duracao-registros">—</dd></div>
+          <div><dt>Posições válidas</dt><dd id="historico-total">—</dd></div>
+          <div><dt>Velocidade máxima registrada</dt><dd id="historico-velocidade-maxima">—</dd></div>
+        </dl>
+        <p id="historico-detalhe-nota" class="historico-ajuda"></p>
+      </div>
+    </aside>
+
+    <div class="historico-controles-mapa">
+      <label class="historico-controle-pontos"><input id="historico-pontos" type="checkbox" disabled> Mostrar pontos GPS</label>
+      <button id="historico-enquadrar" type="button" class="historico-enquadrar" disabled title="Enquadrar o histórico">Enquadrar</button>
     </div>
-    <div id="historico-mapa" aria-label="Mapa do trajeto histórico do veículo"></div>
-    <div class="historico-legenda mt-3 text-sm">
+    <div class="historico-legenda" aria-label="Legenda do mapa">
       <span><i class="historico-ponto inicio"></i> Primeiro registro</span>
-      <span><i class="historico-ponto trajeto"></i> Trajeto</span>
+      <span><i class="historico-ponto trajeto"></i> Trecho GPS</span>
       <span><i class="historico-ponto fim"></i> Último registro</span>
     </div>
-    <p class="mt-2 text-xs text-gray-500">Linhas conectam posições observadas. Lacunas acima de 10 minutos ou registros inválidos interrompem o desenho. Clique no trajeto para consultar um ponto próximo.</p>
   </div>
-</div>
 
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="{% static 'rastreamento/historico.js' %}" defer></script>
