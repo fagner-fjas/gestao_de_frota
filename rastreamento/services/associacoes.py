@@ -54,8 +54,6 @@ def associar_dispositivo(dispositivo_id, veiculo_id):
                     'O vínculo legado diverge do cadastro GPS. Reconcilie antes.'
                 )
 
-            # O dispositivo e os veículos já estão bloqueados nesta transação.
-            # Só iniciamos a cobertura histórica quando o vínculo é confirmado.
             abertos = list(HistoricoAssociacaoGPS.objects.filter(dispositivo=gps, fim__isnull=True))
             if len(abertos) > 1 or (abertos and abertos[0].veiculo_id != gps.veiculo_id):
                 raise ConflitoAssociacaoGPS('Histórico GPS divergente do vínculo atual. Reconcilie antes.')

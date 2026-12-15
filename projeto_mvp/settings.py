@@ -80,8 +80,6 @@ TRACCAR_API_TOKEN = os.environ.get(
     "TRACCAR_API_TOKEN", ""
 )
 
-# Deve corresponder ao report.maxPositions do Traccar 6.16.0.
-# Atingir este limite torna o resultado potencialmente truncado.
 TRACCAR_HISTORICO_LIMITE_POSICOES = int(os.environ.get('TRACCAR_HISTORICO_LIMITE_POSICOES', '50000'))
 
 OSRM_URL = os.environ.get('OSRM_URL', 'https://routing.openstreetmap.de/routed-car')

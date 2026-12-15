@@ -493,7 +493,6 @@ class ViagemEditar(EditarBase):
 
     def dispatch(self, request, *args, **kwargs):
         if request.method == 'POST':
-            # Evita que uma edição concorrente sobrescreva o início real.
             with transaction.atomic():
                 return self._dispatch_validado(request, *args, **kwargs)
         return self._dispatch_validado(request, *args, **kwargs)
@@ -534,7 +533,6 @@ def mudar_status(request, pk, acao):
     if acao not in TRANSICOES:
         raise Http404
     with transaction.atomic():
-        # O estado e os horários devem mudar juntos, mesmo com requisições simultâneas.
         viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=pk)
         origens, destino = TRANSICOES[acao]
         if viagem.programacao_recorrente_id and not request.user.is_staff:
@@ -569,7 +567,6 @@ def mudar_status(request, pk, acao):
                 messages.error(request, 'Horário do servidor anterior ao início da viagem. Verifique o relógio.')
                 return redirect('viagem_detalhe', pk=pk)
             veiculo.situacao = Veiculo.Situacao.DISPONIVEL
-            # Viagens legadas já em andamento podem não ter início real registrado.
             viagem.finalizada_em = agora
             campos.append('finalizada_em')
             veiculo.save(update_fields=['situacao'])

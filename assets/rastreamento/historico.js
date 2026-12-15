@@ -138,7 +138,6 @@
     } catch (erro) {
       if (erro.name !== 'AbortError' && pedidoViagens === pedido) {
         viagensStatus.textContent = erro.message;
-        // Uma nova tentativa pode reutilizar a página que falhou.
         proximaPagina = pagina;
         maisViagens.hidden = false;
       }
@@ -250,7 +249,6 @@
       const a = pontos[0];
       const b = pontos[pontos.length - 1];
       if (a.latitude === b.latitude && a.longitude === b.longitude) {
-        // Um veículo pode começar e terminar no mesmo ponto (trajeto circular).
         const caixa = document.createElement('div');
         caixa.append(popupPonto(a, 'Primeiro registro'), popupPonto(b, 'Último registro'));
         L.circleMarker([a.latitude, a.longitude], {

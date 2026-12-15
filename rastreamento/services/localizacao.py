@@ -37,7 +37,6 @@ def ultimas_posicoes():
 
 
 def _data_traccar(instante):
-    # ISO 8601 em UTC com resolução de milissegundos aceita pelo Traccar.
     return instante.astimezone(utc_timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
@@ -92,8 +91,6 @@ def posicoes_por_periodo(device_id, inicio, fim):
         if type(item['valid']) is not bool:
             raise TraccarResponseError('Traccar retornou validade de posição inválida.')
         momento = _horario_posicao(item['fixTime'])
-        # A API usa limites inclusivos e milissegundos. Aplicamos o intervalo
-        # exato local para não atribuir o mesmo registro a dois veículos.
         if not inicio <= momento < fim:
             continue
         if item['id'] in ids:

@@ -1,5 +1,3 @@
-"""Regras de consulta do veículo: vínculos confirmados e períodos de viagens."""
-
 from datetime import timedelta
 
 from django.db.models import F, Q
@@ -49,8 +47,6 @@ def consultar_historico_veiculo(veiculo, inicio, fim, *, viagem=None, agora=None
     if fim - inicio > LIMITE_PERIODO:
         raise HistoricoInvalido('O período máximo de consulta é de 31 dias.')
 
-    # Vínculos encerrados continuam relevantes ainda que o GPS tenha mudado
-    # de veículo ou esteja administrativamente inativo no cadastro atual.
     vinculos = list(
         HistoricoAssociacaoGPS.objects.filter(veiculo=veiculo, inicio__lt=fim)
         .filter(Q(fim__isnull=True) | Q(fim__gt=inicio))
@@ -67,7 +63,6 @@ def consultar_historico_veiculo(veiculo, inicio, fim, *, viagem=None, agora=None
     descartadas = 0
     total = 0
 
-    # Valida todos os vínculos antes de qualquer acesso à telemetria.
     recortes = []
     for vinculo in vinculos:
         primeiro = max(inicio, vinculo.inicio)
@@ -80,8 +75,6 @@ def consultar_historico_veiculo(veiculo, inicio, fim, *, viagem=None, agora=None
                 (vinculo.fim is None and vinculo.dispositivo.veiculo_id != veiculo.pk)):
             raise HistoricoInconsistente('O vínculo GPS diverge do cadastro atual.')
 
-        # Uma associação de outro veículo com o mesmo GPS e duração
-        # sobreposta também impede atribuição segura (inclusive registros manuais).
         conflitantes = (HistoricoAssociacaoGPS.objects
             .filter(dispositivo=vinculo.dispositivo, inicio__lt=ultimo)
             .filter(Q(fim__isnull=True) | Q(fim__gt=primeiro))

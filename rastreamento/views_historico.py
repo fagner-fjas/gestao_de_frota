@@ -1,4 +1,3 @@
-"""Página e endpoints de histórico GPS (somente para gestores autorizados)."""
 import logging
 
 from django import forms
