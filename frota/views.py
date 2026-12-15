@@ -9,6 +9,7 @@ from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.db.models.deletion import ProtectedError
 from django.http import Http404, JsonResponse
@@ -145,11 +146,16 @@ class ExcluirBase(LoginRequiredMixin, ContextoModelo, DeleteView):
                         pk__in=PontoRota.objects.values('endereco_id'),
                     ).update(content_type=None, object_id=None)
                 self.object.delete()
-        except ProtectedError:
+        except ProtectedError as erro:
+            possui_historico_gps = any(
+                obj._meta.label_lower == 'rastreamento.historicoassociacaogps'
+                for obj in erro.protected_objects
+            )
             messages.error(
                 request,
-                'Não é possível excluir: existem viagens vinculadas a este registro. '
-                'Inative-o pela edição.',
+                'Não é possível excluir: existem vínculos GPS históricos. Inative-o pela edição.'
+                if possui_historico_gps else
+                'Não é possível excluir: existem viagens vinculadas a este registro. Inative-o pela edição.',
             )
             return redirect(f'{url_base}_detalhe', pk=self.object.pk)
         messages.success(request, 'Registro excluído com sucesso.')
@@ -479,7 +485,20 @@ class ViagemEditar(EditarBase):
     model = Viagem
     form_class = ViagemForm
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.request.method == 'POST':
+            return queryset.select_for_update()
+        return queryset
+
     def dispatch(self, request, *args, **kwargs):
+        if request.method == 'POST':
+            # Evita que uma edição concorrente sobrescreva o início real.
+            with transaction.atomic():
+                return self._dispatch_validado(request, *args, **kwargs)
+        return self._dispatch_validado(request, *args, **kwargs)
+
+    def _dispatch_validado(self, request, *args, **kwargs):
         if request.user.is_authenticated:
             viagem = self.get_object()
             if viagem.programacao_recorrente_id and not request.user.is_staff:
@@ -514,36 +533,49 @@ TRANSICOES = {
 def mudar_status(request, pk, acao):
     if acao not in TRANSICOES:
         raise Http404
-    viagem = get_object_or_404(Viagem.objects.select_related('veiculo'), pk=pk)
-    origens, destino = TRANSICOES[acao]
-    if viagem.programacao_recorrente_id and not request.user.is_staff:
-        raise PermissionDenied('Apenas gestores podem alterar viagens recorrentes.')
-
-    if viagem.status not in origens:
-        messages.error(
-            request,
-            f'Não é possível executar "{acao}" numa viagem {viagem.get_status_display().lower()}.',
-        )
-        return redirect('viagem_detalhe', pk=pk)
-
-    if (destino == Viagem.Status.EM_ANDAMENTO
-            and viagem.programacao_recorrente_id and not viagem.confirmado_em):
-        messages.error(request, 'Confirme o motorista, o veículo e o embarque antes de iniciar.')
-        return redirect('viagem_detalhe', pk=pk)
-
-    veiculo = viagem.veiculo
-    if destino == Viagem.Status.EM_ANDAMENTO:
-        if veiculo.situacao != Veiculo.Situacao.DISPONIVEL:
-            messages.error(request, f'O veículo {veiculo.placa} não está disponível.')
-            return redirect('viagem_detalhe', pk=pk)
-        veiculo.situacao = Veiculo.Situacao.EM_VIAGEM
-    elif viagem.status == Viagem.Status.EM_ANDAMENTO:  
-        veiculo.situacao = Veiculo.Situacao.DISPONIVEL
-
     with transaction.atomic():
+        # O estado e os horários devem mudar juntos, mesmo com requisições simultâneas.
+        viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=pk)
+        origens, destino = TRANSICOES[acao]
+        if viagem.programacao_recorrente_id and not request.user.is_staff:
+            raise PermissionDenied('Apenas gestores podem alterar viagens recorrentes.')
+
+        if viagem.status not in origens:
+            messages.error(
+                request,
+                f'Não é possível executar "{acao}" numa viagem {viagem.get_status_display().lower()}.',
+            )
+            return redirect('viagem_detalhe', pk=pk)
+
+        if (destino == Viagem.Status.EM_ANDAMENTO
+                and viagem.programacao_recorrente_id and not viagem.confirmado_em):
+            messages.error(request, 'Confirme o motorista, o veículo e o embarque antes de iniciar.')
+            return redirect('viagem_detalhe', pk=pk)
+
+        veiculo = Veiculo.objects.select_for_update().get(pk=viagem.veiculo_id)
+        agora = timezone.now()
+        campos = ['status']
+        if destino == Viagem.Status.EM_ANDAMENTO:
+            if veiculo.situacao != Veiculo.Situacao.DISPONIVEL:
+                messages.error(request, f'O veículo {veiculo.placa} não está disponível.')
+                return redirect('viagem_detalhe', pk=pk)
+            veiculo.situacao = Veiculo.Situacao.EM_VIAGEM
+            viagem.iniciada_em = agora
+            viagem.finalizada_em = None
+            campos.extend(['iniciada_em', 'finalizada_em'])
+            veiculo.save(update_fields=['situacao'])
+        elif viagem.status == Viagem.Status.EM_ANDAMENTO:
+            if viagem.iniciada_em and agora < viagem.iniciada_em:
+                messages.error(request, 'Horário do servidor anterior ao início da viagem. Verifique o relógio.')
+                return redirect('viagem_detalhe', pk=pk)
+            veiculo.situacao = Veiculo.Situacao.DISPONIVEL
+            # Viagens legadas já em andamento podem não ter início real registrado.
+            viagem.finalizada_em = agora
+            campos.append('finalizada_em')
+            veiculo.save(update_fields=['situacao'])
+
         viagem.status = destino
-        viagem.save()
-        veiculo.save()
+        viagem.save(update_fields=campos)
 
     messages.success(request, f'Viagem atualizada: {viagem.get_status_display()}.')
     return redirect('viagem_detalhe', pk=pk)

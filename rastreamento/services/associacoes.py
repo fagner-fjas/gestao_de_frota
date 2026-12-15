@@ -1,9 +1,10 @@
 """Associações GPS ↔ veículo, com compatibilidade temporária do mapa legado."""
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from frota.models import Veiculo
-from rastreamento.models import DispositivoGPS
+from rastreamento.models import DispositivoGPS, HistoricoAssociacaoGPS
 
 
 class ConflitoAssociacaoGPS(Exception):
@@ -51,6 +52,37 @@ def associar_dispositivo(dispositivo_id, veiculo_id):
             if antigo is not None and antigo.traccar_device_id not in (None, gps.traccar_id):
                 raise ConflitoAssociacaoGPS(
                     'O vínculo legado diverge do cadastro GPS. Reconcilie antes.'
+                )
+
+            # O dispositivo e os veículos já estão bloqueados nesta transação.
+            # Só iniciamos a cobertura histórica quando o vínculo é confirmado.
+            abertos = list(HistoricoAssociacaoGPS.objects.filter(dispositivo=gps, fim__isnull=True))
+            if len(abertos) > 1 or (abertos and abertos[0].veiculo_id != gps.veiculo_id):
+                raise ConflitoAssociacaoGPS('Histórico GPS divergente do vínculo atual. Reconcilie antes.')
+
+            agora = timezone.now()
+            aberto = abertos[0] if abertos else None
+            if aberto is not None and (aberto.traccar_id != gps.traccar_id or agora < aberto.inicio):
+                raise ConflitoAssociacaoGPS('Identidade ou horário do histórico GPS inconsistente.')
+            if novo is not None and HistoricoAssociacaoGPS.objects.filter(
+                veiculo=novo, fim__isnull=True,
+            ).exclude(dispositivo=gps).exists():
+                raise ConflitoAssociacaoGPS('O veículo possui outro vínculo histórico aberto.')
+
+            if aberto is not None and (novo is None or novo.pk != aberto.veiculo_id):
+                aberto.fim = agora
+                aberto.save(update_fields=['fim'])
+                aberto = None
+
+            if novo is not None and aberto is None:
+                if HistoricoAssociacaoGPS.objects.filter(
+                    dispositivo=gps, fim__gt=agora,
+                ).exists() or HistoricoAssociacaoGPS.objects.filter(
+                    veiculo=novo, fim__gt=agora,
+                ).exists():
+                    raise ConflitoAssociacaoGPS('O horário atual sobrepõe uma associação histórica.')
+                HistoricoAssociacaoGPS.objects.create(
+                    dispositivo=gps, veiculo=novo, traccar_id=gps.traccar_id, inicio=agora,
                 )
 
             if antigo is not None and (novo is None or novo.pk != antigo.pk):
