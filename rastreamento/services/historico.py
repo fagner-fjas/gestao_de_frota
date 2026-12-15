@@ -118,9 +118,17 @@ def consultar_historico_veiculo(veiculo, inicio, fim, *, viagem=None, agora=None
             segmentos.append(segmento)
 
     return {
-        'veiculo': {'id': veiculo.pk, 'placa': veiculo.placa, 'modelo': veiculo.modelo},
-        'viagem': {'id': viagem.pk, 'rota': viagem.rota.nome,
-                   'status': viagem.get_status_display()} if viagem else None,
+        'veiculo': {
+            'id': veiculo.pk, 'placa': veiculo.placa, 'modelo': veiculo.modelo,
+            'nome': veiculo.nome,
+        },
+        # Metadados cadastrais, não inferidos da telemetria.
+        'viagem': {
+            'id': viagem.pk, 'rota': viagem.rota.nome,
+            'status': viagem.get_status_display(), 'motorista': viagem.motorista.nome,
+            'origem_planejada': viagem.rota.origem,
+            'destino_planejado': viagem.rota.destino,
+        } if viagem else None,
         'periodo': {'inicio': inicio, 'fim': fim},
         'intervalos_confirmados': intervalos_confirmados,
         'intervalos_sem_vinculo': intervalos_sem_vinculo,

@@ -141,6 +141,10 @@ class TesteHistoricoVeiculo(TestCase):
         self.assertContains(resposta, 'Por viagem')
         self.assertContains(resposta, self.v1.placa)
         self.assertContains(resposta, 'historico.js')
+        for elemento in ('historico-painel-filtros', 'historico-painel-detalhes',
+                         'historico-lista-viagens', 'historico-lista-trechos',
+                         'historico-pontos', 'historico-enquadrar'):
+            self.assertContains(resposta, f'id="{elemento}"')
 
     def test_permissao_em_todos_endpoints(self):
         for nome in ('historico_localizacao', 'historico_dados', 'historico_viagens'):
@@ -279,7 +283,12 @@ class TesteHistoricoVeiculo(TestCase):
         remoto.return_value = []
         resposta = self.consulta(modo='viagem', viagem_id=viagem.pk)
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.json()['viagem']['id'], viagem.pk)
+        dados = resposta.json()
+        self.assertEqual(dados['viagem']['id'], viagem.pk)
+        self.assertEqual(dados['viagem']['motorista'], self.motorista.nome)
+        self.assertEqual(dados['viagem']['origem_planejada'], self.rota.origem)
+        self.assertEqual(dados['viagem']['destino_planejado'], self.rota.destino)
+        self.assertEqual(dados['veiculo']['nome'], self.v1.nome)
         remoto.assert_called_once_with(19, inicio_real, fim_real)
 
     def test_viagem_legada_e_veiculo_incorreto(self):

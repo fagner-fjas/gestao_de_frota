@@ -106,7 +106,7 @@ def historico_dados(request):
         # Não é suficiente a viagem existir: deve pertencer ao veículo selecionado.
         viagem = Viagem.objects.filter(
             pk=dados['viagem_id'], veiculo=veiculo,
-        ).select_related('rota').first()
+        ).select_related('rota', 'motorista').first()
         if viagem is None:
             return _erro('Viagem não encontrada para este veículo.', 404)
         intervalo = intervalo_real_viagem(viagem, agora)
