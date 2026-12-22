@@ -43,7 +43,6 @@ class Rota(models.Model):
         pontos = list(self.pontos.select_related('endereco')) if self.pk else []
         if pontos:
             return pontos
-        # Compatibilidade com rotas criadas fora do formulário de percurso.
         return [
             PontoRota(ordem=1, nome=self.origem, endereco=self.endereco_origem),
             PontoRota(ordem=2, nome=self.destino, endereco=self.endereco_destino),
@@ -233,7 +232,6 @@ class PontoRota(models.Model):
 
 
 class ProgramacaoRecorrente(models.Model):
-    """Regra de recorrência. Cada data materializada será uma Viagem independente."""
 
     nome = models.CharField(max_length=120)
     rota = models.ForeignKey(Rota, on_delete=models.PROTECT)
@@ -272,8 +270,6 @@ class ProgramacaoRecorrente(models.Model):
     def __str__(self):
         return self.nome
 
-    # Os identificadores numéricos são mantidos no banco e usados pela lógica de geração.
-    # Somente a camada de apresentação deve exibir os nomes dos dias.
     DIAS_EXTENSO = (
         'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira',
         'Sexta-feira', 'Sábado', 'Domingo',
@@ -282,7 +278,6 @@ class ProgramacaoRecorrente(models.Model):
 
     @property
     def dias_semana_indices(self):
-        """Retorna os dias normalizados e ordenados, sem consultar o banco."""
         try:
             dias = [int(parte.strip()) for parte in self.dias_semana.split(',')]
         except (AttributeError, ValueError):
@@ -293,12 +288,10 @@ class ProgramacaoRecorrente(models.Model):
 
     @property
     def dias_semana_por_extenso(self):
-        """Ex.: 'Segunda-feira, Terça-feira, Quarta-feira'."""
         return ', '.join(self.DIAS_EXTENSO[d] for d in self.dias_semana_indices) or '—'
 
     @property
     def dias_semana_resumidos(self):
-        """Ex.: 'Seg, Ter, Qua' para listagens compactas."""
         return ', '.join(self.DIAS_ABREVIADOS[d] for d in self.dias_semana_indices) or '—'
 
 
@@ -359,3 +352,69 @@ class Viagem(models.Model):
     def __str__(self):
         partida = timezone.localtime(self.data_hora_partida)
         return f'{self.rota.nome} em {partida:%d/%m/%Y %H:%M}'
+
+
+class Pacote(models.Model):
+    
+    class Status(models.TextChoices):
+        PENDENTE = 'PENDENTE', 'Pendente'
+        ENTREGUE = 'ENTREGUE', 'Entregue'
+        NAO_ENTREGUE = 'NAO_ENTREGUE', 'Não entregue'
+        CANCELADO = 'CANCELADO', 'Cancelado'
+
+    viagem = models.ForeignKey(
+        Viagem, on_delete=models.PROTECT, related_name='pacotes',
+    )
+    descricao = models.CharField('descrição do conteúdo', max_length=255)
+    destinatario = models.CharField('destinatário', max_length=150)
+    # Preserva valores da primeira versão; a entrega usa o destino da rota.
+    endereco_entrega_legado = models.CharField(
+        'endereço de entrega legado', max_length=255, blank=True, default='', editable=False,
+    )
+    telefone = models.CharField('telefone do destinatário', max_length=20, blank=True)
+    observacoes = models.TextField('observações', max_length=1000, blank=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDENTE, db_index=True,
+    )
+    recebido_por = models.CharField('quem recebeu', max_length=150, blank=True)
+    motivo_nao_entrega = models.CharField('motivo', max_length=255, blank=True)
+    resultado_em = models.DateTimeField('resultado registrado em', null=True, blank=True)
+    resultado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='resultados_pacotes', verbose_name='resultado registrado por',
+    )
+
+    class Meta:
+        ordering = ['pk']
+        verbose_name = 'pacote'
+        verbose_name_plural = 'pacotes'
+        indexes = [models.Index(fields=['viagem', 'status'], name='pacote_viagem_status_idx')]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(status='PENDENTE', resultado_em__isnull=True,
+                             resultado_por__isnull=True, recebido_por='', motivo_nao_entrega='')
+                    | (models.Q(status='ENTREGUE', resultado_em__isnull=False, motivo_nao_entrega='')
+                       & ~models.Q(recebido_por=''))
+                    | (models.Q(status__in=['NAO_ENTREGUE', 'CANCELADO'],
+                                resultado_em__isnull=False, recebido_por='')
+                       & ~models.Q(motivo_nao_entrega=''))
+                ),
+                name='pacote_resultado_consistente',
+            ),
+        ]
+
+    @property
+    def status_operacional(self):
+        if self.status == self.Status.PENDENTE and self.viagem.status == Viagem.Status.EM_ANDAMENTO:
+            return 'EM_TRANSPORTE'
+        return self.status
+
+    @property
+    def status_operacional_texto(self):
+        if self.status_operacional == 'EM_TRANSPORTE':
+            return 'Em transporte'
+        return self.get_status_display()
+
+    def __str__(self):
+        return f'Pacote #{self.pk} — {self.descricao}'

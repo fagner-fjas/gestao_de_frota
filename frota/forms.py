@@ -290,10 +290,10 @@ class ViagemForm(forms.ModelForm):
             'passageiros': forms.CheckboxSelectMultiple,
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, permitir_sem_passageiros=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['data_hora_partida'].input_formats = ['%Y-%m-%dT%H:%M']
-        self.fields['passageiros'].required = True
+        self.fields['passageiros'].required = not permitir_sem_passageiros
 
         atual = self.instance
         self.fields['rota'].queryset = Rota.objects.filter(Q(ativa=True) | Q(pk=atual.rota_id))

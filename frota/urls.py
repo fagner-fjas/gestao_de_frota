@@ -40,6 +40,9 @@ urlpatterns = [
     path('passageiros/<int:pk>/editar/', views.PassageiroEditar.as_view(), name='passageiro_editar'),
     path('passageiros/<int:pk>/excluir/', views.PassageiroExcluir.as_view(), name='passageiro_excluir'),
 
+    # Pacotes de viagens
+    path('viagens/<int:viagem_id>/pacotes/<int:pk>/resultado/', views.ViagemResultadoPacote.as_view(), name='pacote_resultado'),
+
     # Viagens
     path('viagens/', views.ViagemLista.as_view(), name='viagem_lista'),
     path('viagens/nova/', views.ViagemCriar.as_view(), name='viagem_nova'),
