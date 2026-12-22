@@ -1,0 +1,38 @@
+{% extends 'frota/painel_motorista/base.html' %}
+{% block conteudo %}
+<p class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>{{ hoje|date:"l, j \d\e F"|capfirst }}</p>
+{% if gestor %}
+  <h1>Viagens de hoje</h1>
+  <form class="manager-select" method="get">
+    <label for="motorista">Motorista</label>
+    <select class="field" name="motorista" id="motorista" data-motorista-select>
+      {% for motorista in motoristas %}<option value="{{ motorista.pk }}" {% if motorista.pk == motorista_painel.pk %}selected{% endif %}>{{ motorista.nome }}</option>{% empty %}<option value="">Nenhum motorista ativo</option>{% endfor %}
+    </select>
+    <noscript><button class="button primary full" type="submit">Consultar</button></noscript>
+  </form>
+{% else %}
+  <h1>Olá, {{ motorista_painel.nome.split.0 }}!</h1>
+{% endif %}
+<div class="summary">
+  <div class="summary-item"><strong>{{ agendadas }}</strong><span>Agendadas</span></div>
+  <div class="summary-item inprogress"><strong>{{ em_andamento }}</strong><span>Em andamento</span></div>
+  <div class="summary-item done"><strong>{{ concluidas }}</strong><span>Concluídas</span></div>
+</div>
+<div class="section-title"><h2>{% if gestor %}Agenda{% else %}Viagens de hoje{% endif %}</h2><span class="count">{{ viagens|length }} {% if viagens|length == 1 %}viagem{% else %}viagens{% endif %}</span></div>
+<div class="trip-list">
+  {% for viagem in viagens %}
+    <a class="trip-card {% if viagem.status == 'EM_ANDAMENTO' %}active{% endif %}" href="{% url 'motorista_painel_detalhe' viagem.pk %}">
+      <span class="card-top"><span class="time"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{% if viagem.data_hora_partida|date:"Y-m-d" != hoje|date:"Y-m-d" %}{{ viagem.data_hora_partida|date:"d/m" }} · {% endif %}{{ viagem.data_hora_partida|date:"H:i" }}</span>
+      <span class="badge {% if viagem.status == 'AGENDADA' %}scheduled{% elif viagem.status == 'EM_ANDAMENTO' %}active{% elif viagem.status == 'CONCLUIDA' %}completed{% else %}cancelled{% endif %}">{{ viagem.get_status_display }}</span></span>
+      <span class="trip-name">{{ viagem.rota.nome }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
+      <span class="vehicle">{{ viagem.veiculo.get_tipo_display }} · {{ viagem.veiculo.placa }}</span>
+      <span class="card-bottom">
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M16 5a3 3 0 0 1 0 6m3 9v-2a5 5 0 0 0-3-5"/></svg>{{ viagem.total_passageiros }} passageiro{{ viagem.total_passageiros|pluralize }}</span>
+        <span class="card-action">{% if viagem.status == 'EM_ANDAMENTO' %}Continuar viagem{% elif viagem.status == 'AGENDADA' %}Abrir chamada{% else %}Ver registro{% endif %}</span>
+      </span>
+    </a>
+  {% empty %}
+    <p class="empty">Nenhuma viagem agendada para hoje.</p>
+  {% endfor %}
+</div>
+{% endblock %}
