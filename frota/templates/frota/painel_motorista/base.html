@@ -1,0 +1,31 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>{% block titulo %}Painel do motorista{% endblock %} · Gestão de Frota</title>
+  <link rel="stylesheet" href="{% static 'frota/painel_motorista.css' %}">
+  <script defer src="{% static 'frota/painel_motorista.js' %}"></script>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17V6h12v11m0-8h3l3 4v4H3m12-4h6"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg></span>
+      <div><b>Gestão de Frota</b><span>Painel do motorista</span></div>
+    </div>
+    <div class="profile">
+      {% if gestor %}<a class="sair" href="{% url 'plataforma' %}">Voltar</a>{% else %}<a class="sair" href="{% url 'logout' %}">Sair</a>{% endif %}
+      <div class="avatar" aria-label="{{ motorista_painel.nome|default:'Motorista' }}">{{ iniciais }}</div>
+    </div>
+  </header>
+  <main id="content">
+    {% for mensagem in messages %}<p class="message {{ mensagem.tags }}" role="status">{{ mensagem }}</p>{% endfor %}
+    {% block conteudo %}{% endblock %}
+  </main>
+  {% block acoes %}{% endblock %}
+</div>
+</body>
+</html>

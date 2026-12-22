@@ -5,6 +5,17 @@
 {% if pacotes_viagem %}<script defer src="{% static 'frota/pacotes.js' %}"></script>{% endif %}
 {% endblock %}
 {% block acoes_extras %}
+{% if presencas_viagem %}
+<section class="mt-6 space-y-3 border-t border-gray-100 pt-5">
+  <h2 class="font-semibold text-gray-800">Lista de presença</h2>
+  {% for registro in presencas_viagem %}
+    <div class="flex items-center justify-between gap-3 border-b border-gray-100 py-2 text-sm">
+      <span>{{ registro.passageiro.nome }}</span>
+      {% if registro.presente %}<span class="rounded-full bg-success-50 px-2 py-1 text-success-600">Presente</span>{% else %}<span class="rounded-full bg-error-50 px-2 py-1 text-error-600">Falta</span>{% endif %}
+    </div>
+  {% endfor %}
+</section>
+{% endif %}
 {% if pacotes_viagem %}
 <section class="mt-6 space-y-3 border-t border-gray-100 pt-5">
   <h2 class="font-semibold text-gray-800">Pacotes ({{ pacotes_viagem|length }})</h2>

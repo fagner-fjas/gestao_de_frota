@@ -1,0 +1,103 @@
+{% extends 'frota/painel_motorista/base.html' %}
+{% block titulo %}{{ viagem.rota.nome }}{% endblock %}
+{% block conteudo %}
+<a class="back" href="{% url 'motorista_painel_lista' %}{% if gestor %}?motorista={{ motorista_painel.pk }}{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Viagens de hoje</a>
+<div class="detail-title">
+  <h1>{{ viagem.rota.nome }}</h1>
+  <span class="badge {% if viagem.status == 'AGENDADA' %}scheduled{% elif viagem.status == 'EM_ANDAMENTO' %}active{% elif viagem.status == 'CONCLUIDA' %}completed{% else %}cancelled{% endif %}">{{ viagem.get_status_display }}</span>
+</div>
+<section class="info-card compact" aria-label="Informações da viagem">
+  <div class="info-row"><span class="info-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div><small>Partida prevista</small><b>{% if viagem.data_hora_partida|date:"Y-m-d" != hoje|date:"Y-m-d" %}{{ viagem.data_hora_partida|date:"d/m · H:i" }}{% else %}Hoje, {{ viagem.data_hora_partida|date:"H:i" }}{% endif %}</b></div></div>
+  <div class="info-row"><span class="info-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 12h16M7 18v3m10-3v3M8 15h.01M16 15h.01M12 3v9"/></svg></span><div><small>Veículo</small><b>{{ viagem.veiculo.get_tipo_display }} · {{ viagem.veiculo.placa }}</b></div></div>
+  {% if viagem.iniciada_em %}<div class="info-row"><span class="info-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg></span><div><small>Início registrado</small><b>{{ viagem.iniciada_em|date:"d/m · H:i" }}</b></div></div>{% endif %}
+  {% if viagem.finalizada_em %}<div class="info-row"><span class="info-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 1c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg></span><div><small>Conclusão registrada</small><b>{{ viagem.finalizada_em|date:"d/m · H:i" }}</b></div></div>{% endif %}
+</section>
+{% if not fechado %}
+<form id="chamada" method="post" action="{% if viagem.status == 'AGENDADA' %}{% url 'motorista_painel_acao' viagem.pk 'iniciar' %}{% else %}{% url 'motorista_painel_acao' viagem.pk 'concluir' %}{% endif %}" data-chamada data-rascunho="{{ request.user.pk }}:{{ viagem.pk }}:{{ viagem.status }}" data-restaurar="{% if restaurar_rascunho %}sim{% else %}nao{% endif %}" data-operacao="{% if viagem.status == 'AGENDADA' %}iniciar{% else %}concluir{% endif %}">
+  {% csrf_token %}
+  <input type="hidden" name="confirmar_chamada" value="1">
+{% endif %}
+<section class="attendance" aria-labelledby="attendance-title">
+  <div class="attendance-header">
+    <div class="attendance-headline"><h2 id="attendance-title">Lista de presença</h2><span class="count">{{ pessoas|length }} passageiro{{ pessoas|length|pluralize }}</span></div>
+    {% if fechado and sem_registro %}<p>Há passageiros sem chamada registrada.</p>
+    {% elif not fechado and pessoas %}<p>{% if viagem.status == 'AGENDADA' %}Todos começam presentes. Toque no nome para marcar ou desfazer uma falta.{% else %}Toque no nome para ajustar a presença antes de concluir.{% endif %}</p>{% endif %}
+    <div class="attendance-counts" aria-live="polite">
+      <div class="present-count"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><b id="present-count">{{ presentes }}</b> Presentes</div>
+      <div class="absent-count"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><b id="absent-count">{{ faltas }}</b> Faltas</div>
+    </div>
+  </div>
+  {% for item in pessoas %}
+    {% if not fechado %}
+      <input type="hidden" name="previstos" value="{{ item.passageiro.pk }}">
+      <label class="passenger" data-passageiro-linha>
+        <input name="faltas" value="{{ item.passageiro.pk }}" type="checkbox" {% if not item.presente %}checked{% endif %} aria-label="Falta de {{ item.passageiro.nome }}">
+        <span class="presence-mark presence"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span>
+        <span class="presence-mark absence"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></span>
+        <span class="passenger-name">{{ item.passageiro.nome }}</span>
+        <span class="passenger-state presence">Presente</span><span class="passenger-state absence">Falta</span>
+      </label>
+    {% else %}
+      <div class="passenger static {% if item.presente == None %}unregistered{% elif not item.presente %}absent{% endif %}">
+        <span class="presence-mark">{% if item.presente == None %}—{% elif item.presente %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>{% else %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>{% endif %}</span>
+        <span class="passenger-name">{{ item.passageiro.nome }}</span><span class="passenger-state">{% if item.presente == None %}Não registrado{% elif item.presente %}Presente{% else %}Falta{% endif %}</span>
+      </div>
+    {% endif %}
+  {% empty %}<p class="no-passengers">Não há passageiros previstos nesta viagem.</p>{% endfor %}
+</section>
+{% if not fechado %}</form>{% endif %}
+{% if pacotes %}
+<section class="package-section">
+  <div class="section-title"><h2>Pacotes</h2><span class="count">{{ pacotes|length }} pacote{{ pacotes|length|pluralize }}</span></div>
+  {% for item in pacotes %}
+  <details class="package-details" {% if item.form.errors %}open{% endif %}>
+    <summary>{{ item.pacote.descricao }} <span class="badge {% if item.pacote.status == 'ENTREGUE' %}completed{% elif item.pacote.status == 'PENDENTE' %}scheduled{% else %}outcome-failed{% endif %}">{{ item.pacote.status_operacional_texto }}</span></summary>
+    <div class="package-content">
+      <p><strong>Destinatário:</strong> {{ item.pacote.destinatario }}</p>
+      {% if item.pacote.telefone %}<p><strong>Telefone:</strong> {{ item.pacote.telefone }}</p>{% endif %}
+      {% if item.pacote.observacoes %}<p>{{ item.pacote.observacoes }}</p>{% endif %}
+      {% if item.pacote.recebido_por %}<p><strong>Recebido por:</strong> {{ item.pacote.recebido_por }}</p>{% endif %}
+      {% if item.pacote.motivo_nao_entrega %}<p><strong>Motivo:</strong> {{ item.pacote.motivo_nao_entrega }}</p>{% endif %}
+      {% if item.pode %}
+        <form class="package-form" method="post" action="{% url 'motorista_painel_pacote' viagem.pk item.pacote.pk %}" data-pacote-form>
+          {% csrf_token %}
+          {% if item.form.non_field_errors %}<div class="field-error">{{ item.form.non_field_errors }}</div>{% endif %}
+          {% for campo in item.form %}
+          <div data-pacote-campo="{{ campo.name }}"><label for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}
+            {% for erro in campo.errors %}<p class="field-error" role="alert">{{ erro }}</p>{% endfor %}
+          </div>
+          {% endfor %}
+          <button class="button primary" type="submit">Confirmar resultado</button>
+        </form>
+      {% elif item.form.errors %}<div class="field-error" role="alert">{{ item.form.errors }}</div>{% endif %}
+    </div>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+{% if viagem.status == 'CONCLUIDA' %}<div class="completed-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Viagem concluída.</div>{% endif %}
+{% endblock %}
+{% block acoes %}
+{% if not fechado %}
+<div class="actionbar">
+  {% if viagem.status == 'AGENDADA' %}
+    {% if outro_em_andamento %}<p class="action-note">Conclua a viagem em andamento antes de iniciar outra.</p>{% elif viagem.programacao_recorrente_id and not viagem.confirmado_em %}<p class="action-note">Aguardando confirmação do gestor.</p>{% else %}<p class="action-note" id="presence-note">{{ presentes }} de {{ pessoas|length }} passageiros presentes</p>{% endif %}
+    <button type="submit" form="chamada" class="button primary" {% if outro_em_andamento or viagem.programacao_recorrente_id and not viagem.confirmado_em %}disabled{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>Iniciar viagem</button>
+  {% else %}
+    <p class="action-note" id="presence-note">{{ presentes }} de {{ pessoas|length }} passageiros presentes</p>
+    <button type="submit" form="chamada" class="button success"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Concluir viagem</button>
+  {% endif %}
+</div>
+<dialog id="confirm-dialog" aria-labelledby="dialog-title">
+  <div class="dialog-inner">
+    <span class="handle" aria-hidden="true"></span>
+    <div class="dialog-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></div>
+    <h2 id="dialog-title">{% if viagem.status == 'AGENDADA' %}Confirmar início da viagem?{% else %}Confirmar conclusão da viagem?{% endif %}</h2>
+    <p>Confira a chamada antes de confirmar.</p>
+    <div class="dialog-summary"><strong>{{ viagem.rota.nome }}</strong><span id="dialog-counts"></span></div>
+    <button id="dialog-confirm" class="button {% if viagem.status == 'AGENDADA' %}primary{% else %}success{% endif %} full" type="button">{% if viagem.status == 'AGENDADA' %}Confirmar início{% else %}Confirmar conclusão{% endif %}</button>
+    <button id="dialog-cancel" type="button" class="button ghost full">Cancelar</button>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

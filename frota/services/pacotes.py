@@ -12,11 +12,18 @@ def pode_registrar_resultado(usuario):
 
 
 @transaction.atomic
-def registrar_resultado(*, pacote_id, viagem_id, usuario, resultado, recebido_por='', motivo=''):
+def registrar_resultado(*, pacote_id, viagem_id, usuario, resultado, recebido_por='', motivo='', pelo_painel=False):
     """Registra um único resultado, preservando o histórico e o vínculo com a viagem."""
-    if not pode_registrar_resultado(usuario):
+    if not pelo_painel and not pode_registrar_resultado(usuario):
         raise PermissionDenied
     viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=viagem_id)
+    if pelo_painel:
+        from frota.services.viagens import acesso_motorista, gestor_painel, motorista_da_viagem
+        if acesso_motorista(usuario):
+            if not motorista_da_viagem(usuario, viagem):
+                raise PermissionDenied
+        elif not (gestor_painel(usuario) and pode_registrar_resultado(usuario)):
+            raise PermissionDenied
     pacote = get_object_or_404(Pacote.objects.select_for_update(), pk=pacote_id, viagem=viagem)
     if pacote.status != Pacote.Status.PENDENTE:
         raise ValidationError('Este pacote já possui um resultado registrado.')

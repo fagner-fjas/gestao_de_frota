@@ -1,7 +1,12 @@
 from django.urls import path
-from . import views, views_recorrencias
+from . import views, views_recorrencias, views_motorista
 
 urlpatterns = [
+    path('painel-motorista/', views_motorista.lista, name='motorista_painel_lista'),
+    path('painel-motorista/viagens/<int:pk>/', views_motorista.detalhe, name='motorista_painel_detalhe'),
+    path('painel-motorista/viagens/<int:pk>/pacotes/<int:pacote_id>/resultado/', views_motorista.resultado_pacote, name='motorista_painel_pacote'),
+    path('painel-motorista/viagens/<int:pk>/<str:operacao>/', views_motorista.acao, name='motorista_painel_acao'),
+
     # Programações recorrentes — antes das URLs numéricas de viagens
     path('viagens/recorrencias/', views_recorrencias.ProgramacaoLista.as_view(), name='programacao_lista'),
     path('viagens/recorrencias/nova/', views_recorrencias.ProgramacaoCriar.as_view(), name='programacao_nova'),

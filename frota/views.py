@@ -25,6 +25,7 @@ from .models import Endereco, Motorista, Pacote, Passageiro, PontoRota, Rota, Ve
 from .views_pacotes import CadastroViagemComPacotes
 from .forms_pacotes import ResultadoPacoteForm
 from .services.pacotes import pode_registrar_resultado, registrar_resultado
+from .services.viagens import TRANSICOES, gestor_painel, transicionar_viagem
 from .services.roteamento import ErroRoteamento, calcular_percurso, coordenada_valida, coordenadas_endereco
 
 def valor_campo(obj, campo):
@@ -480,6 +481,8 @@ class ViagemDetalhe(DetalheBase):
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
+        if self.request.user.has_perm('frota.view_presencaviagem') or gestor_painel(self.request.user):
+            contexto['presencas_viagem'] = self.object.presencas.select_related('passageiro').order_by('passageiro__nome')
         if self.request.user.has_perm('frota.view_pacote'):
             autorizado = pode_registrar_resultado(self.request.user)
             pacotes = []
@@ -568,6 +571,9 @@ class ViagemExcluir(ExcluirBase):
     def post(self, request, *args, **kwargs):
         with transaction.atomic():
             viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=kwargs['pk'])
+            if viagem.presencas.exists():
+                messages.error(request, 'Viagens com presenças registradas não podem ser excluídas.')
+                return redirect('viagem_detalhe', pk=viagem.pk)
             if viagem.pacotes.exists():
                 messages.error(request, 'Viagens com pacotes vinculados não podem ser excluídas. Remova os pacotes pendentes antes do início ou cancele a viagem.')
                 return redirect('viagem_detalhe', pk=viagem.pk)
@@ -578,77 +584,18 @@ class ViagemExcluir(ExcluirBase):
 
 
 
-TRANSICOES = {
-    'iniciar': ([Viagem.Status.AGENDADA], Viagem.Status.EM_ANDAMENTO),
-    'concluir': ([Viagem.Status.EM_ANDAMENTO], Viagem.Status.CONCLUIDA),
-    'cancelar': ([Viagem.Status.AGENDADA, Viagem.Status.EM_ANDAMENTO], Viagem.Status.CANCELADA),
-}
-
 
 @login_required
 @require_POST
 def mudar_status(request, pk, acao):
     if acao not in TRANSICOES:
         raise Http404
-    with transaction.atomic():
-        viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=pk)
-        origens, destino = TRANSICOES[acao]
-        # O mesmo bloqueio da viagem serializa transições e confirmações.
-        tem_pacotes = viagem.pacotes.exists()
-        if tem_pacotes and not pode_registrar_resultado(request.user):
-            raise PermissionDenied
-        pendentes = viagem.pacotes.filter(status=Pacote.Status.PENDENTE)
-        if viagem.programacao_recorrente_id and not request.user.is_staff:
-            raise PermissionDenied('Apenas gestores podem alterar viagens recorrentes.')
-
-        if viagem.status not in origens:
-            messages.error(
-                request,
-                f'Não é possível executar "{acao}" numa viagem {viagem.get_status_display().lower()}.',
-            )
-            return redirect('viagem_detalhe', pk=pk)
-
-        if (destino == Viagem.Status.EM_ANDAMENTO
-                and viagem.programacao_recorrente_id and not viagem.confirmado_em):
-            messages.error(request, 'Confirme o motorista, o veículo e o embarque antes de iniciar.')
-            return redirect('viagem_detalhe', pk=pk)
-
-        if destino == Viagem.Status.CONCLUIDA and pendentes.exists():
-            messages.error(request, 'Registre o resultado dos pacotes pendentes antes de concluir a viagem.')
-            return redirect('viagem_detalhe', pk=pk)
-        if (destino == Viagem.Status.EM_ANDAMENTO and tem_pacotes
-                and not viagem.passageiros.exists() and not pendentes.exists()):
-            messages.error(request, 'A viagem não possui passageiros nem pacotes pendentes.')
-            return redirect('viagem_detalhe', pk=pk)
-
-        veiculo = Veiculo.objects.select_for_update().get(pk=viagem.veiculo_id)
-        agora = timezone.now()
-        campos = ['status']
-        if destino == Viagem.Status.EM_ANDAMENTO:
-            if veiculo.situacao != Veiculo.Situacao.DISPONIVEL:
-                messages.error(request, f'O veículo {veiculo.placa} não está disponível.')
-                return redirect('viagem_detalhe', pk=pk)
-            veiculo.situacao = Veiculo.Situacao.EM_VIAGEM
-            viagem.iniciada_em = agora
-            viagem.finalizada_em = None
-            campos.extend(['iniciada_em', 'finalizada_em'])
-            veiculo.save(update_fields=['situacao'])
-        elif viagem.status == Viagem.Status.EM_ANDAMENTO:
-            if viagem.iniciada_em and agora < viagem.iniciada_em:
-                messages.error(request, 'Horário do servidor anterior ao início da viagem. Verifique o relógio.')
-                return redirect('viagem_detalhe', pk=pk)
-            veiculo.situacao = Veiculo.Situacao.DISPONIVEL
-            viagem.finalizada_em = agora
-            campos.append('finalizada_em')
-            veiculo.save(update_fields=['situacao'])
-
-        if destino == Viagem.Status.CANCELADA:
-            pendentes.update(
-                status=Pacote.Status.CANCELADO, motivo_nao_entrega='Viagem cancelada.',
-                resultado_em=agora, resultado_por=request.user,
-            )
-        viagem.status = destino
-        viagem.save(update_fields=campos)
-
-    messages.success(request, f'Viagem atualizada: {viagem.get_status_display()}.')
+    try:
+        with transaction.atomic():
+            viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=pk)
+            transicionar_viagem(viagem, acao, request.user)
+    except ValidationError as exc:
+        messages.error(request, ' '.join(exc.messages))
+    else:
+        messages.success(request, f'Viagem atualizada: {viagem.get_status_display()}.')
     return redirect('viagem_detalhe', pk=pk)

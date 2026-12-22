@@ -418,3 +418,42 @@ class Pacote(models.Model):
 
     def __str__(self):
         return f'Pacote #{self.pk} — {self.descricao}'
+
+
+class AcessoMotorista(models.Model):
+    usuario = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='acesso_motorista',
+        limit_choices_to={'is_staff': False, 'is_superuser': False},
+    )
+    motorista = models.OneToOneField(
+        Motorista, on_delete=models.PROTECT, related_name='acesso_painel',
+    )
+
+    class Meta:
+        verbose_name = 'acesso de motorista'
+        verbose_name_plural = 'acessos de motoristas'
+
+    def clean(self):
+        if self.usuario_id and (self.usuario.is_staff or self.usuario.is_superuser):
+            raise ValidationError({'usuario': 'Vincule uma conta exclusiva de motorista, sem perfil administrativo.'})
+
+    def __str__(self):
+        return f'{self.motorista} — {self.usuario}'
+
+
+class PresencaViagem(models.Model):
+    viagem = models.ForeignKey(Viagem, on_delete=models.PROTECT, related_name='presencas')
+    passageiro = models.ForeignKey(Passageiro, on_delete=models.PROTECT)
+    presente = models.BooleanField()
+    registrado_em = models.DateTimeField()
+    registrado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, editable=False,
+        related_name='presencas_registradas',
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['viagem', 'passageiro'], name='presenca_viagem_passageiro_unica'),
+        ]
+        verbose_name = 'presença na viagem'
+        verbose_name_plural = 'presenças nas viagens'

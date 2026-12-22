@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from frota.models import Motorista, Veiculo, Viagem
+from frota.services.viagens import acesso_motorista
 
 
 def cadastro(request):
@@ -45,6 +46,8 @@ def login(request):
 
     if user:
         login_django(request, user)
+        if acesso_motorista(user):
+            return redirect('motorista_painel_lista')
         proximo = request.GET.get('next', '')
         if url_has_allowed_host_and_scheme(proximo, allowed_hosts={request.get_host()}):
             return redirect(proximo)
