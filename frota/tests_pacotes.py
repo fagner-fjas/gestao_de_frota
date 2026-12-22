@@ -55,7 +55,7 @@ class PacotesTest(TestCase):
         }
         for i, valores in enumerate(pacotes):
             campos = {'descricao': 'Documentos', 'destinatario': 'Ana',
-                      'endereco_entrega': 'Escola Municipal', 'telefone': '', 'observacoes': ''}
+                      'telefone': '', 'observacoes': ''}
             campos.update(valores)
             dados.update({f'pacotes-{i}-{key}': value for key, value in campos.items()})
         dados.update(extra)
@@ -76,7 +76,10 @@ class PacotesTest(TestCase):
         resposta = self.client.get(reverse('viagem_nova'))
         self.assertContains(resposta, 'Adicionar pacote à viagem')
         self.assertContains(resposta, 'pacotes-TOTAL_FORMS')
-        self.assertContains(resposta, 'painel-pacote')
+        self.assertContains(resposta, 'data-novo-pacote')
+        self.assertNotContains(resposta, 'painel-pacote')
+        self.assertNotContains(resposta, 'pacotes-__prefix__-endereco')
+        self.assertNotContains(resposta, 'href="/pacotes/"')
         self.client.force_login(self.comum)
         self.assertNotContains(self.client.get(reverse('viagem_nova')), 'Adicionar pacote à viagem')
 
@@ -100,7 +103,7 @@ class PacotesTest(TestCase):
         resposta = self.client.post(reverse('viagem_nova'), self.dados())
         self.assertContains(resposta, 'Adicione pelo menos um passageiro ou um pacote')
         resposta = self.client.post(reverse('viagem_nova'), self.dados(({'destinatario': ''},)))
-        self.assertContains(resposta, 'revise os dados')
+        self.assertContains(resposta, 'Este campo é obrigatório.')
         self.assertFalse(Viagem.objects.exists())
 
     def test_exclusao_de_ultimo_pacote_sem_passageiro_e_rejeitada(self):
@@ -129,7 +132,7 @@ class PacotesTest(TestCase):
         pacote = viagem.pacotes.get()
         outra = Viagem.objects.create(rota=self.rota, veiculo=self.veiculo,
                                       motorista=self.motorista, data_hora_partida=self.partida + timedelta(hours=3))
-        externo = Pacote.objects.create(viagem=outra, descricao='Externo', destinatario='Pedro', endereco_entrega='B')
+        externo = Pacote.objects.create(viagem=outra, descricao='Externo', destinatario='Pedro')
         url = reverse('viagem_editar', args=[viagem.pk])
         self.assertContains(self.client.post(url, self.dados(({'id': externo.pk},), inicial=1)),
                             'Identificador de pacote inválido')
@@ -140,12 +143,12 @@ class PacotesTest(TestCase):
 
     def test_erros_preservam_campos_e_registros(self):
         resposta = self.client.post(reverse('viagem_nova'), self.dados(
-            ({'descricao': 'Material A'}, {'descricao': 'Material B', 'endereco_entrega': ''}),
+            ({'descricao': 'Material A'}, {'descricao': 'Material B', 'destinatario': ''}),
             passageiros=(self.passageiro.pk,),
         ))
         self.assertContains(resposta, 'Material A')
         self.assertContains(resposta, 'Material B')
-        self.assertContains(resposta, 'revise os dados')
+        self.assertContains(resposta, 'Este campo é obrigatório.')
         self.assertFalse(Pacote.objects.exists())
         self.assertFalse(Viagem.objects.exists())
 
@@ -153,15 +156,14 @@ class PacotesTest(TestCase):
         viagem = self.criar()
         pacote = viagem.pacotes.get()
         self.client.force_login(self.comum)
-        self.assertEqual(self.client.get(reverse('pacote_lista')).status_code, 403)
-        self.assertEqual(self.client.get(reverse('pacote_detalhe', args=[pacote.pk])).status_code, 403)
+        self.assertNotContains(self.client.get(reverse('viagem_detalhe', args=[viagem.pk])), pacote.descricao)
         self.assertEqual(self.client.post(self.resultado_url(pacote), {'resultado': 'ENTREGUE'}).status_code, 403)
         self.assertEqual(self.status(viagem, 'iniciar').status_code, 403)
         self.assertEqual(self.client.post(reverse('viagem_nova'), self.dados(({},))).status_code, 403)
         self.assertEqual(self.client.get(reverse('viagem_editar', args=[viagem.pk])).status_code, 403)
         self.client.force_login(self.leitor)
-        self.assertContains(self.client.get(reverse('pacote_lista')), pacote.descricao)
-        self.assertNotContains(self.client.get(reverse('pacote_detalhe', args=[pacote.pk])), 'Confirmar resultado')
+        self.assertContains(self.client.get(reverse('viagem_detalhe', args=[viagem.pk])), pacote.descricao)
+        self.assertNotContains(self.client.get(reverse('viagem_detalhe', args=[viagem.pk])), 'Confirmar resultado')
         self.assertEqual(self.client.post(self.resultado_url(pacote), {'resultado': 'ENTREGUE'}).status_code, 403)
         self.client.force_login(self.gestor)
         self.assertEqual(self.client.post(self.resultado_url(pacote, viagem.pk + 999), {
@@ -187,10 +189,10 @@ class PacotesTest(TestCase):
         self.status(viagem, 'iniciar')
         p1.refresh_from_db()
         self.assertEqual(p1.status_operacional, 'EM_TRANSPORTE')
-        self.assertContains(self.client.get(reverse('pacote_lista') + '?status=EM_TRANSPORTE'), 'Caixa')
+        self.assertContains(self.client.get(reverse('viagem_detalhe', args=[viagem.pk])), 'Em transporte')
         self.assertEqual(self.client.post(self.resultado_url(p1), {'resultado': 'ENTREGUE'}).status_code, 400)
         self.assertRedirects(self.client.post(self.resultado_url(p1), {
-            'resultado': 'ENTREGUE', 'recebido_por': 'Outra pessoa'}), reverse('pacote_detalhe', args=[p1.pk]))
+            'resultado': 'ENTREGUE', 'recebido_por': 'Outra pessoa'}), reverse('viagem_detalhe', args=[viagem.pk]))
         p1.refresh_from_db()
         self.assertEqual((p1.status, p1.recebido_por, p1.resultado_por_id),
                          (Pacote.Status.ENTREGUE, 'Outra pessoa', self.gestor.pk))
@@ -278,15 +280,44 @@ class PacotesTest(TestCase):
         self.assertNotContains(self.client.get(url), 'Adicionar pacote à viagem')
         self.assertEqual(self.client.post(url, self.dados(({},), (self.passageiro.pk,))).status_code, 403)
 
-    def test_lista_filtros_e_busca(self):
-        viagem = self.criar(pacotes=({}, {'descricao': 'Material escolar', 'destinatario': 'Pedro'}))
-        url = reverse('pacote_lista')
-        resposta = self.client.get(url, {'q': 'Pedro', 'veiculo': self.veiculo.pk,
-                                        'viagem': viagem.pk, 'inicio': self.partida.date().isoformat(),
-                                        'fim': self.partida.date().isoformat(), 'status': 'PENDENTE'})
+    def test_pacotes_apenas_na_viagem_e_endereco_legado_oculto(self):
+        viagem = self.criar(pacotes=({}, {'descricao': 'Material escolar'}))
+        pacote = viagem.pacotes.first()
+        pacote.endereco_entrega_legado = 'Endereço antigo não utilizado'
+        pacote.save(update_fields=['endereco_entrega_legado'])
+        outra = Viagem.objects.create(
+            rota=self.rota, veiculo=self.veiculo, motorista=self.motorista,
+            data_hora_partida=self.partida + timedelta(hours=3),
+        )
+        Pacote.objects.create(viagem=outra, descricao='Pacote de outra viagem', destinatario='Pedro')
+        resposta = self.client.get(reverse('viagem_detalhe', args=[viagem.pk]))
         self.assertContains(resposta, 'Material escolar')
-        self.assertNotContains(resposta, 'Documentos')
-        self.assertEqual(self.client.get(url, {'inicio': '2026-02-31', 'viagem': '9' * 40}).status_code, 200)
+        self.assertContains(resposta, str(self.rota))
+        self.assertNotContains(resposta, 'Pacote de outra viagem')
+        self.assertNotContains(resposta, pacote.endereco_entrega_legado)
+        self.assertNotContains(resposta, 'href="/pacotes/"')
+        self.assertEqual(self.client.get('/pacotes/').status_code, 404)
+        self.assertEqual(self.client.get(f'/pacotes/{pacote.pk}/').status_code, 404)
+        edicao = self.client.get(reverse('viagem_editar', args=[viagem.pk]))
+        self.assertNotContains(edicao, 'endereco_entrega')
+        self.assertNotContains(edicao, pacote.endereco_entrega_legado)
+        resposta = self.client.post(reverse('viagem_editar', args=[viagem.pk]), self.dados((
+            {'id': pacote.pk, 'descricao': 'Descrição revisada'},
+            {'id': viagem.pacotes.last().pk, 'descricao': 'Material escolar'},
+        ), inicial=2))
+        self.assertRedirects(resposta, reverse('viagem_lista'))
+        pacote.refresh_from_db()
+        self.assertEqual(pacote.endereco_entrega_legado, 'Endereço antigo não utilizado')
+
+    def test_resultado_invalido_aparece_no_detalhe_da_viagem(self):
+        viagem = self.criar()
+        pacote = viagem.pacotes.get()
+        self.status(viagem, 'iniciar')
+        resposta = self.client.post(self.resultado_url(pacote), {'resultado': 'ENTREGUE'})
+        self.assertContains(resposta, 'Informe quem recebeu o pacote.', status_code=400)
+        self.assertContains(resposta, 'Confirmar resultado', status_code=400)
+        self.assertTemplateUsed(resposta, 'frota/viagem_detalhe.html')
+        self.assertContains(resposta, f'pacote-{pacote.pk}-recebido_por', status_code=400)
 
     def test_csrf_necessario(self):
         viagem = self.criar()

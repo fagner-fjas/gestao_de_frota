@@ -1,6 +1,28 @@
-<div data-pacote-campos data-status="{{ pacote_form.instance.status }}" data-status-rotulo="{{ pacote_form.instance.get_status_display }}">
-  {% for campo in pacote_form.hidden_fields %}{{ campo }}{% endfor %}
-  {% for campo in pacote_form.visible_fields %}
-    {% if campo.name == 'DELETE' %}{{ campo }}{% else %}{{ campo.as_hidden }}{% endif %}
+{% load ui %}
+<fieldset class="min-w-0 rounded-xl border border-gray-200 p-4" data-pacote
+          data-form-prefix="{{ pacote_form.prefix }}"
+          data-editavel="{% if pacote_form.pode_editar %}true{% else %}false{% endif %}"
+          {% if pacote_form.DELETE.value %}hidden{% endif %}>
+  <legend class="rotulo">Pacote{% if pacote_form.instance.pk and pacote_form.instance.status != 'PENDENTE' %} · {{ pacote_form.instance.get_status_display }}{% endif %}</legend>
+  {% for campo in pacote_form.hidden_fields %}
+    {{ campo }}
+    {% for erro in campo.errors %}<p class="text-sm text-error-600">{{ erro }}</p>{% endfor %}
   {% endfor %}
-</div>
+  {{ pacote_form.non_field_errors }}
+  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    {% for campo in pacote_form.visible_fields %}
+      {% if campo.name == 'DELETE' %}
+        <label hidden data-excluir-pacote>{{ campo }} Remover pacote</label>
+      {% else %}
+        <div {% if campo.name == 'descricao' or campo.name == 'observacoes' %}class="sm:col-span-2"{% endif %}>
+          <label class="rotulo" for="{{ campo.id_for_label }}">{{ campo.label }}{% if campo.field.required %} *{% endif %}</label>
+          {{ campo|estilizar }}
+          {% for erro in campo.errors %}<p class="mt-1 text-xs text-error-600" role="alert">{{ erro }}</p>{% endfor %}
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% if pacote_form.pode_remover %}
+    <button type="button" class="botao-perigo mt-3" data-remover-pacote>Remover pacote</button>
+  {% endif %}
+</fieldset>

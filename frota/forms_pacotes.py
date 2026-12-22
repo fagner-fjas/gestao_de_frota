@@ -7,14 +7,34 @@ from .models import Pacote, Viagem
 class PacoteForm(forms.ModelForm):
     class Meta:
         model = Pacote
-        fields = ['descricao', 'destinatario', 'endereco_entrega', 'telefone', 'observacoes']
-        widgets = {'observacoes': forms.Textarea(attrs={'rows': 3})}
+        fields = ['descricao', 'destinatario', 'telefone', 'observacoes']
+        widgets = {
+            'descricao': forms.Textarea(attrs={'rows': 2}),
+            'telefone': forms.TextInput(attrs={'type': 'tel'}),
+            'observacoes': forms.Textarea(attrs={'rows': 2}),
+        }
+        labels = {
+            'telefone': 'Telefone do destinatário (opcional)',
+            'observacoes': 'Observações (opcional)',
+        }
 
 
 class BasePacoteFormSet(BaseInlineFormSet):
     def __init__(self, *args, usuario, **kwargs):
         self.usuario = usuario
         super().__init__(*args, **kwargs)
+
+    def add_fields(self, form, index):
+        super().add_fields(form, index)
+        if form.instance.pk:
+            pendente = form.instance.status == Pacote.Status.PENDENTE
+            form.pode_editar = pendente and self.usuario.has_perm('frota.change_pacote')
+            form.pode_remover = pendente and self.usuario.has_perm('frota.delete_pacote')
+        else:
+            form.pode_editar = form.pode_remover = self.usuario.has_perm('frota.add_pacote')
+        if not form.pode_editar:
+            for nome in PacoteForm.Meta.fields:
+                form.fields[nome].widget.attrs['readonly'] = True
 
     def clean(self):
         super().clean()

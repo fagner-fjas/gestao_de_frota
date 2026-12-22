@@ -4,74 +4,31 @@
 {% block head %}
 {{ block.super }}
 {% if pacotes_formset != None %}
-<link rel="stylesheet" href="{% static 'frota/pacotes.css' %}">
 <script defer src="{% static 'frota/pacotes.js' %}"></script>
 {% endif %}
 {% endblock %}
 
 {% block secao_extra_form %}
 {% if pacotes_formset != None %}
-<section class="mt-6 border-t border-gray-200 pt-5" data-pacotes
-         data-pode-adicionar="{% if perms.frota.add_pacote %}true{% else %}false{% endif %}"
-         data-pode-editar="{% if perms.frota.change_pacote %}true{% else %}false{% endif %}"
-         data-pode-remover="{% if perms.frota.delete_pacote %}true{% else %}false{% endif %}">
-  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-    <h2 class="font-semibold text-gray-800">Pacotes (<span data-contador-pacotes aria-live="polite">0</span>)</h2>
-    {% if perms.frota.add_pacote %}
-    <button type="button" class="botao-secundario" data-novo-pacote>+ Adicionar pacote à viagem</button>
-    {% endif %}
-  </div>
-  <p class="mb-3 text-xs text-gray-500">Uma viagem pode transportar passageiros, pacotes ou ambos.</p>
-  {% if pacotes_formset.non_form_errors %}
-  <div role="alert" class="mb-3 rounded-lg border border-error-500 bg-error-50 p-3 text-sm text-error-700">{{ pacotes_formset.non_form_errors }}</div>
-  {% endif %}
+<section class="mt-6 space-y-4 border-t border-gray-200 pt-5" data-pacotes>
+  <h2 class="font-semibold text-gray-800">Pacotes</h2>
   {{ pacotes_formset.management_form }}
-  <div data-pacotes-campos hidden>
+  {% if pacotes_formset.non_form_errors %}
+    <div role="alert" class="text-sm text-error-600">{{ pacotes_formset.non_form_errors }}</div>
+  {% endif %}
+  <div class="space-y-4" data-lista-pacotes>
     {% for pacote_form in pacotes_formset %}
-      {% include 'frota/pacotes/campos_formset.html' %}
+      {% include 'frota/pacotes/campos_formset.html' with pacote_form=pacote_form only %}
     {% endfor %}
   </div>
-  <template data-pacote-template>
-    {% with pacote_form=pacotes_formset.empty_form %}{% include 'frota/pacotes/campos_formset.html' %}{% endwith %}
-  </template>
-  {% for pacote_form in pacotes_formset %}
-    {% if pacote_form.errors and not pacote_form.DELETE.value %}
-      <div role="alert" class="mb-3 rounded-lg border border-error-500 bg-error-50 p-3 text-sm text-error-700">
-        <strong>Pacote {{ forloop.counter }} — revise os dados.</strong>
-        {{ pacote_form.errors }}
-      </div>
-    {% endif %}
-  {% endfor %}
-  <div data-pacotes-lista class="space-y-2"></div>
-  <p data-pacotes-vazio class="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-500">Nenhum pacote adicionado.</p>
-  <noscript><p class="mt-2 text-sm text-gray-600">Ative o JavaScript para consultar e gerenciar os pacotes neste formulário.</p></noscript>
+  {% if perms.frota.add_pacote %}
+    <template data-novo-pacote>
+      {% include 'frota/pacotes/campos_formset.html' with pacote_form=pacotes_formset.empty_form only %}
+    </template>
+    <button type="button" class="botao-secundario" data-adicionar-pacote>Adicionar pacote à viagem</button>
+    <noscript><p class="text-sm text-gray-500">Ative o JavaScript para adicionar pacotes.</p></noscript>
+  {% endif %}
+  <p role="status" class="sr-only" data-pacotes-status></p>
 </section>
-{% endif %}
-{% endblock %}
-
-{% block apos_form %}
-{{ block.super }}
-{% if pacotes_formset != None %}
-<dialog id="painel-pacote" class="painel-pacote" aria-labelledby="titulo-painel-pacote">
-  <form data-pacote-dialog-form class="flex min-h-0 flex-1 flex-col">
-    <div class="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 px-6 py-5">
-      <h2 id="titulo-painel-pacote" class="text-theme-xl font-semibold text-gray-800">Adicionar pacote à viagem</h2>
-      <button type="button" data-fechar-pacote class="botao-secundario" aria-label="Fechar painel">×</button>
-    </div>
-    <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
-      <div><label for="pacote-descricao" class="rotulo">Descrição do conteúdo *</label><textarea id="pacote-descricao" class="campo-area" data-campo-pacote="descricao" rows="3" maxlength="255" required></textarea></div>
-      <div><label for="pacote-destinatario" class="rotulo">Destinatário *</label><input id="pacote-destinatario" class="campo" data-campo-pacote="destinatario" maxlength="150" required></div>
-      <div><label for="pacote-endereco" class="rotulo">Endereço de entrega *</label><textarea id="pacote-endereco" class="campo-area" data-campo-pacote="endereco_entrega" rows="3" maxlength="255" required></textarea></div>
-      <div><label for="pacote-telefone" class="rotulo">Telefone do destinatário (opcional)</label><input id="pacote-telefone" class="campo" type="tel" data-campo-pacote="telefone" maxlength="20"></div>
-      <div><label for="pacote-observacoes" class="rotulo">Observações (opcional)</label><textarea id="pacote-observacoes" class="campo-area" data-campo-pacote="observacoes" rows="3" maxlength="1000"></textarea></div>
-      <p class="text-xs text-gray-500">* Campos obrigatórios</p>
-      <p data-pacote-erro role="alert" class="text-sm text-error-600" hidden></p>
-    </div>
-    <div class="flex shrink-0 flex-wrap justify-end gap-3 border-t border-gray-200 px-6 py-5">
-      <button type="button" data-fechar-pacote class="botao-secundario">Cancelar</button>
-      <button type="submit" data-confirmar-pacote class="botao-primario">Adicionar pacote</button>
-    </div>
-  </form>
-</dialog>
 {% endif %}
 {% endblock %}

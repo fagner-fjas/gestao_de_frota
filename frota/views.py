@@ -7,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -23,7 +23,8 @@ from .forms import (
 )
 from .models import Endereco, Motorista, Pacote, Passageiro, PontoRota, Rota, Veiculo, Viagem
 from .views_pacotes import CadastroViagemComPacotes
-from .services.pacotes import pode_registrar_resultado
+from .forms_pacotes import ResultadoPacoteForm
+from .services.pacotes import pode_registrar_resultado, registrar_resultado
 from .services.roteamento import ErroRoteamento, calcular_percurso, coordenada_valida, coordenadas_endereco
 
 def valor_campo(obj, campo):
@@ -480,8 +481,51 @@ class ViagemDetalhe(DetalheBase):
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
         if self.request.user.has_perm('frota.view_pacote'):
-            contexto['pacotes_viagem'] = self.object.pacotes.select_related('viagem')
+            autorizado = pode_registrar_resultado(self.request.user)
+            pacotes = []
+            for pacote in self.object.pacotes.select_related('viagem', 'resultado_por'):
+                pode = (
+                    autorizado and pacote.status == Pacote.Status.PENDENTE
+                    and self.object.status in (Viagem.Status.AGENDADA, Viagem.Status.EM_ANDAMENTO)
+                )
+                formulario = None
+                if pacote.pk == kwargs.get('resultado_pacote_id'):
+                    formulario = kwargs.get('resultado_form')
+                elif pode:
+                    formulario = ResultadoPacoteForm(auto_id=f'pacote-{pacote.pk}-%s')
+                if formulario is not None and self.object.status == Viagem.Status.AGENDADA:
+                    formulario.fields['resultado'].choices = [(Pacote.Status.CANCELADO, 'Cancelado')]
+                pacotes.append({'pacote': pacote, 'form': formulario, 'pode_registrar': pode})
+            contexto['pacotes_viagem'] = pacotes
         return contexto
+
+
+class ViagemResultadoPacote(ViagemDetalhe):
+    http_method_names = ['post']
+    pk_url_kwarg = 'viagem_id'
+
+    def post(self, request, viagem_id, pk):
+        if not pode_registrar_resultado(request.user):
+            raise PermissionDenied
+        self.object = self.get_object()
+        pacote = get_object_or_404(Pacote, pk=pk, viagem=self.object)
+        form = ResultadoPacoteForm(request.POST, auto_id=f'pacote-{pacote.pk}-%s')
+        if form.is_valid():
+            try:
+                registrar_resultado(
+                    pacote_id=pk, viagem_id=viagem_id, usuario=request.user,
+                    resultado=form.cleaned_data['resultado'],
+                    recebido_por=form.cleaned_data['recebido_por'], motivo=form.cleaned_data['motivo'],
+                )
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request, 'Resultado do pacote registrado.')
+                return redirect('viagem_detalhe', pk=viagem_id)
+        self.object.refresh_from_db()
+        return self.render_to_response(
+            self.get_context_data(resultado_pacote_id=pk, resultado_form=form), status=400,
+        )
 
 
 class ViagemCriar(CadastroViagemComPacotes, CriarBase):

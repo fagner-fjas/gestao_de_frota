@@ -367,7 +367,10 @@ class Pacote(models.Model):
     )
     descricao = models.CharField('descrição do conteúdo', max_length=255)
     destinatario = models.CharField('destinatário', max_length=150)
-    endereco_entrega = models.CharField('endereço de entrega', max_length=255)
+    # Preserva valores da primeira versão; a entrega usa o destino da rota.
+    endereco_entrega_legado = models.CharField(
+        'endereço de entrega legado', max_length=255, blank=True, default='', editable=False,
+    )
     telefone = models.CharField('telefone do destinatário', max_length=20, blank=True)
     observacoes = models.TextField('observações', max_length=1000, blank=True)
     status = models.CharField(

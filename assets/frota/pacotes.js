@@ -1,135 +1,107 @@
+/* Formsets inline: os campos reais do Django fazem parte do formulário
+ * da viagem. Não há cópias dos valores, modal ou envio separado. */
 document.addEventListener('DOMContentLoaded', () => {
   const secao = document.querySelector('[data-pacotes]');
-  const painel = document.getElementById('painel-pacote');
-  if (!secao || !painel) return;
-  const formulario = painel.querySelector('[data-pacote-dialog-form]');
-  const container = secao.querySelector('[data-pacotes-campos]');
-  const lista = secao.querySelector('[data-pacotes-lista]');
-  const total = secao.querySelector('[name="pacotes-TOTAL_FORMS"]');
-  const template = secao.querySelector('[data-pacote-template]');
-  const adicionar = secao.querySelector('[data-novo-pacote]');
-  const titulo = painel.querySelector('#titulo-painel-pacote');
-  const confirmar = painel.querySelector('[data-confirmar-pacote]');
-  const erro = painel.querySelector('[data-pacote-erro]');
-  const campos = Array.from(painel.querySelectorAll('[data-campo-pacote]'));
-  const permissao = {
-    add: secao.dataset.podeAdicionar === 'true',
-    edit: secao.dataset.podeEditar === 'true',
-    remove: secao.dataset.podeRemover === 'true',
-  };
-  let editando = null;
-  let focoAnterior = null;
-  const campo = (linha, nome) => linha.querySelector('[name$="-' + nome + '"]');
-  const excluido = linha => Boolean(campo(linha, 'DELETE')?.checked);
-  const salvo = linha => Boolean(campo(linha, 'id')?.value);
-  const linhas = () => Array.from(container.querySelectorAll('[data-pacote-campos]'));
-  const ativas = () => linhas().filter(linha => !excluido(linha));
-  const podeEditar = linha => (!salvo(linha) ? permissao.add : permissao.edit)
-    && linha.dataset.status === 'PENDENTE';
-  const podeRemover = linha => (!salvo(linha) ? permissao.add : permissao.remove)
-    && linha.dataset.status === 'PENDENTE';
+  if (secao) {
+    const lista = secao.querySelector('[data-lista-pacotes]');
+    const total = secao.querySelector('[name="pacotes-TOTAL_FORMS"]');
+    const iniciais = secao.querySelector('[name="pacotes-INITIAL_FORMS"]');
+    const modelo = secao.querySelector('[data-novo-pacote]');
+    const adicionar = secao.querySelector('[data-adicionar-pacote]');
+    const status = secao.querySelector('[data-pacotes-status]');
+    const registros = () => Array.from(lista.querySelectorAll('[data-pacote]'));
+    const visiveis = () => registros().filter(pacote => !pacote.hidden);
 
-  function elemento(tag, classes, texto) {
-    const el = document.createElement(tag);
-    el.className = classes;
-    if (texto !== undefined) el.textContent = texto;
-    return el;
-  }
-  function botao(rotulo, callback) {
-    const el = elemento('button', 'botao-secundario', rotulo);
-    el.type = 'button';
-    el.addEventListener('click', callback);
-    return el;
-  }
-  function renderizar(focoIndice = null) {
-    lista.replaceChildren();
-    const visiveis = ativas();
-    secao.querySelector('[data-contador-pacotes]').textContent = String(visiveis.length);
-    secao.querySelector('[data-pacotes-vazio]').hidden = visiveis.length !== 0;
-    if (adicionar) adicionar.disabled = visiveis.length >= 100 || Number(total.value) >= 200;
-    visiveis.forEach((linha, indice) => {
-      const item = elemento('div', 'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 p-3');
-      const info = elemento('div', 'min-w-0 flex-1 break-words');
-      info.append(elemento('p', 'text-sm font-medium text-gray-800', campo(linha, 'descricao').value || 'Pacote sem descrição'));
-      info.append(elemento('p', 'text-xs text-gray-500',
-        [campo(linha, 'destinatario').value, campo(linha, 'endereco_entrega').value].filter(Boolean).join(' · ')));
-      if (linha.dataset.status !== 'PENDENTE') {
-        info.append(elemento('p', 'mt-1 text-xs text-gray-500', linha.dataset.statusRotulo));
+    function atualizar() {
+      if (adicionar) adicionar.disabled = visiveis().length >= 100 || registros().length >= 200;
+      status.textContent = visiveis().length + ' pacote(s) na viagem.';
+    }
+
+    function ajustarObrigatorios(pacote) {
+      const editavel = pacote.dataset.editavel === 'true' && !pacote.hidden;
+      for (const nome of ['descricao', 'destinatario']) {
+        const campo = pacote.querySelector('[name$="-' + nome + '"]');
+        if (campo) campo.required = editavel;
       }
-      item.append(info);
-      const acoes = elemento('div', 'flex flex-wrap items-center gap-2');
-      if (podeEditar(linha)) acoes.append(botao('Editar', () => abrir(linha)));
-      if (podeRemover(linha)) acoes.append(botao('Remover', () => {
-        campo(linha, 'DELETE').checked = true;
-        renderizar(indice);
-      }));
-      item.append(acoes);
-      lista.append(item);
-    });
-    if (focoIndice !== null) {
-      (lista.children[Math.min(focoIndice, lista.children.length - 1)]?.querySelector('button') || adicionar)?.focus();
     }
-  }
 
-  function abrir(linha = null) {
-    if (linha ? !podeEditar(linha) : !permissao.add || ativas().length >= 100 || Number(total.value) >= 200) return;
-    focoAnterior = document.activeElement;
-    editando = linha;
-    erro.hidden = true;
-    titulo.textContent = linha ? 'Editar pacote' : 'Adicionar pacote à viagem';
-    confirmar.textContent = linha ? 'Salvar alterações' : 'Adicionar pacote';
-    campos.forEach(input => {
-      input.value = linha ? campo(linha, input.dataset.campoPacote).value : '';
-      input.setCustomValidity('');
-    });
-    painel.showModal();
-    campos[0].focus();
-  }
-  function novaLinha() {
-    const indice = Number(total.value);
-    const fragmento = template.content.cloneNode(true);
-    fragmento.querySelectorAll('[name],[id]').forEach(el => {
-      for (const attr of ['name', 'id']) {
-        if (el.hasAttribute(attr)) el.setAttribute(attr, el.getAttribute(attr).replaceAll('__prefix__', indice));
+    function trocarPrefixo(pacote, novoPrefixo) {
+      const anterior = pacote.dataset.formPrefix;
+      if (anterior === novoPrefixo) return;
+      for (const elemento of [pacote, ...pacote.querySelectorAll('*')]) {
+        for (const atributo of ['id', 'name', 'for', 'aria-describedby', 'aria-labelledby']) {
+          if (elemento.hasAttribute(atributo)) {
+            elemento.setAttribute(atributo, elemento.getAttribute(atributo)
+              .replaceAll(anterior + '-', novoPrefixo + '-'));
+          }
+        }
       }
+      pacote.dataset.formPrefix = novoPrefixo;
+    }
+
+    function configurar(pacote) {
+      ajustarObrigatorios(pacote);
+      const remover = pacote.querySelector('[data-remover-pacote]');
+      if (!remover) return;
+      remover.addEventListener('click', () => {
+        const visiveisAntes = visiveis();
+        const indice = visiveisAntes.indexOf(pacote);
+        const indiceForm = Number(pacote.dataset.formPrefix.split('-').pop());
+        const exclusao = pacote.querySelector('[data-excluir-pacote] input');
+        if (indiceForm >= Number(iniciais.value)) {
+          pacote.remove();
+          // Os formulários existentes mantêm seus índices; somente os extras
+          // são compactados quando um novo pacote é descartado.
+          registros().forEach((registro, i) => {
+            if (i >= Number(iniciais.value)) trocarPrefixo(registro, 'pacotes-' + i);
+          });
+          total.value = registros().length;
+        } else {
+          if (!exclusao) return;
+          exclusao.checked = true;
+          pacote.hidden = true;
+          ajustarObrigatorios(pacote);
+        }
+        atualizar();
+        const proximos = visiveis();
+        const seguinte = proximos[Math.min(indice, proximos.length - 1)];
+        (seguinte?.querySelector('[data-remover-pacote]') || adicionar)?.focus();
+      });
+    }
+
+    registros().forEach(configurar);
+    adicionar?.addEventListener('click', () => {
+      if (!modelo || visiveis().length >= 100 || registros().length >= 200) return;
+      const indice = Number(total.value);
+      if (!Number.isInteger(indice) || indice < 0 || indice !== registros().length) return;
+      const fragmento = modelo.content.cloneNode(true);
+      const pacote = fragmento.querySelector('[data-pacote]');
+      trocarPrefixo(pacote, 'pacotes-' + indice);
+      lista.append(fragmento);
+      total.value = indice + 1;
+      configurar(pacote);
+      atualizar();
+      pacote.querySelector('[name$="-descricao"]')?.focus();
     });
-    const linha = fragmento.querySelector('[data-pacote-campos]');
-    container.append(fragmento);
-    total.value = indice + 1;
-    return linha;
+    atualizar();
   }
 
-  adicionar?.addEventListener('click', () => abrir());
-  painel.querySelectorAll('[data-fechar-pacote]').forEach(botao => botao.addEventListener('click', () => painel.close()));
-  painel.addEventListener('click', event => {
-    if (event.target === painel) {
-      const r = painel.getBoundingClientRect();
-      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) painel.close();
+  // No detalhe da viagem, exibir apenas o dado relevante ao resultado.
+  document.querySelectorAll('[data-resultado-pacote]').forEach(form => {
+    const resultado = form.querySelector('[name="resultado"]');
+    if (!resultado) return;
+    function atualizarCampos(limpar) {
+      const entregue = resultado.value === 'ENTREGUE';
+      for (const [nome, necessario] of [['recebido_por', entregue], ['motivo', !entregue]]) {
+        const bloco = form.querySelector('[data-resultado-campo="' + nome + '"]');
+        const input = bloco?.querySelector('input');
+        if (!input) continue;
+        bloco.hidden = !necessario && (limpar || !bloco.querySelector('[role="alert"]'));
+        input.required = necessario;
+        if (!necessario && limpar) input.value = '';
+      }
     }
+    resultado.addEventListener('change', () => atualizarCampos(true));
+    atualizarCampos(false);
   });
-  painel.addEventListener('close', () => {
-    if (focoAnterior?.isConnected) focoAnterior.focus();
-    else (lista.querySelector('button') || adicionar)?.focus();
-    editando = null;
-  });
-  campos.forEach(input => input.addEventListener('input', () => input.setCustomValidity('')));
-  formulario.addEventListener('submit', event => {
-    event.preventDefault();
-    for (const input of campos) {
-      input.setCustomValidity(input.required && !input.value.trim() ? 'Preencha este campo.' : '');
-    }
-    if (!formulario.reportValidity()) return;
-    if (!editando && (!permissao.add || ativas().length >= 100 || Number(total.value) >= 200)) {
-      erro.textContent = 'Limite de pacotes atingido. Salve a viagem antes de continuar.';
-      erro.hidden = false;
-      return;
-    }
-    const linha = editando || novaLinha();
-    campos.forEach(input => {
-      campo(linha, input.dataset.campoPacote).value = input.value.trim();
-    });
-    painel.close();
-    renderizar();
-  });
-  renderizar();
 });
