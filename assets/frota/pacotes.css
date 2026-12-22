@@ -1,0 +1,17 @@
+.painel-pacote {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 520px);
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #fff;
+  color: #1d2939;
+  box-shadow: -12px 0 48px rgb(16 24 40 / 14%);
+}
+.painel-pacote[open] { display: flex; flex-direction: column; }
+.painel-pacote::backdrop { background: rgb(16 24 40 / 40%); }

@@ -21,7 +21,9 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 from .forms import (
     EnderecoForm, EnderecoFormSet, MotoristaForm, PassageiroForm, RotaForm, VeiculoForm, ViagemForm,
 )
-from .models import Endereco, Motorista, Passageiro, PontoRota, Rota, Veiculo, Viagem
+from .models import Endereco, Motorista, Pacote, Passageiro, PontoRota, Rota, Veiculo, Viagem
+from .views_pacotes import CadastroViagemComPacotes
+from .services.pacotes import pode_registrar_resultado
 from .services.roteamento import ErroRoteamento, calcular_percurso, coordenada_valida, coordenadas_endereco
 
 def valor_campo(obj, campo):
@@ -475,15 +477,23 @@ class ViagemDetalhe(DetalheBase):
     campos_extra = [('passageiros_texto', 'Passageiros previstos'),
                     ('total_passageiros', 'Quantidade de passageiros previstos')]
 
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        if self.request.user.has_perm('frota.view_pacote'):
+            contexto['pacotes_viagem'] = self.object.pacotes.select_related('viagem')
+        return contexto
 
-class ViagemCriar(CriarBase):
+
+class ViagemCriar(CadastroViagemComPacotes, CriarBase):
     model = Viagem
     form_class = ViagemForm
+    template_name = 'frota/viagem_form.html'
 
 
-class ViagemEditar(EditarBase):
+class ViagemEditar(CadastroViagemComPacotes, EditarBase):
     model = Viagem
     form_class = ViagemForm
+    template_name = 'frota/viagem_form.html'
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -512,11 +522,15 @@ class ViagemExcluir(ExcluirBase):
     model = Viagem
 
     def post(self, request, *args, **kwargs):
-        viagem = self.get_object()
-        if viagem.programacao_recorrente_id:
-            messages.error(request, 'Viagens recorrentes devem ser canceladas, não excluídas. Histórico preservado.')
-            return redirect('viagem_detalhe', pk=viagem.pk)
-        return super().post(request, *args, **kwargs)
+        with transaction.atomic():
+            viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=kwargs['pk'])
+            if viagem.pacotes.exists():
+                messages.error(request, 'Viagens com pacotes vinculados não podem ser excluídas. Remova os pacotes pendentes antes do início ou cancele a viagem.')
+                return redirect('viagem_detalhe', pk=viagem.pk)
+            if viagem.programacao_recorrente_id:
+                messages.error(request, 'Viagens recorrentes devem ser canceladas, não excluídas. Histórico preservado.')
+                return redirect('viagem_detalhe', pk=viagem.pk)
+            return super().post(request, *args, **kwargs)
 
 
 
@@ -535,6 +549,11 @@ def mudar_status(request, pk, acao):
     with transaction.atomic():
         viagem = get_object_or_404(Viagem.objects.select_for_update(), pk=pk)
         origens, destino = TRANSICOES[acao]
+        # O mesmo bloqueio da viagem serializa transições e confirmações.
+        tem_pacotes = viagem.pacotes.exists()
+        if tem_pacotes and not pode_registrar_resultado(request.user):
+            raise PermissionDenied
+        pendentes = viagem.pacotes.filter(status=Pacote.Status.PENDENTE)
         if viagem.programacao_recorrente_id and not request.user.is_staff:
             raise PermissionDenied('Apenas gestores podem alterar viagens recorrentes.')
 
@@ -548,6 +567,14 @@ def mudar_status(request, pk, acao):
         if (destino == Viagem.Status.EM_ANDAMENTO
                 and viagem.programacao_recorrente_id and not viagem.confirmado_em):
             messages.error(request, 'Confirme o motorista, o veículo e o embarque antes de iniciar.')
+            return redirect('viagem_detalhe', pk=pk)
+
+        if destino == Viagem.Status.CONCLUIDA and pendentes.exists():
+            messages.error(request, 'Registre o resultado dos pacotes pendentes antes de concluir a viagem.')
+            return redirect('viagem_detalhe', pk=pk)
+        if (destino == Viagem.Status.EM_ANDAMENTO and tem_pacotes
+                and not viagem.passageiros.exists() and not pendentes.exists()):
+            messages.error(request, 'A viagem não possui passageiros nem pacotes pendentes.')
             return redirect('viagem_detalhe', pk=pk)
 
         veiculo = Veiculo.objects.select_for_update().get(pk=viagem.veiculo_id)
@@ -571,6 +598,11 @@ def mudar_status(request, pk, acao):
             campos.append('finalizada_em')
             veiculo.save(update_fields=['situacao'])
 
+        if destino == Viagem.Status.CANCELADA:
+            pendentes.update(
+                status=Pacote.Status.CANCELADO, motivo_nao_entrega='Viagem cancelada.',
+                resultado_em=agora, resultado_por=request.user,
+            )
         viagem.status = destino
         viagem.save(update_fields=campos)
 

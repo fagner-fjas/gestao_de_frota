@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block titulo %}Pacote #{{ pacote.pk }}{% endblock %}
+{% block conteudo %}
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-title-xs font-semibold text-gray-800">Pacote #{{ pacote.pk }}</h1>
+  <span class="rounded-full px-3 py-1 text-sm font-medium {{ pacote.status_operacional_texto|badge }}">{{ pacote.status_operacional_texto }}</span>
+</div>
+<div class="max-w-3xl space-y-5">
+  <div class="cartao">
+    <dl class="divide-y divide-gray-100 text-sm">
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Descrição do conteúdo</dt><dd class="break-words sm:col-span-2">{{ pacote.descricao }}</dd></div>
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Destinatário</dt><dd class="break-words sm:col-span-2">{{ pacote.destinatario }}</dd></div>
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Endereço de entrega</dt><dd class="break-words sm:col-span-2">{{ pacote.endereco_entrega }}</dd></div>
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Telefone</dt><dd class="sm:col-span-2">{{ pacote.telefone|default:'—' }}</dd></div>
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Observações</dt><dd class="whitespace-pre-wrap break-words sm:col-span-2">{{ pacote.observacoes|default:'—' }}</dd></div>
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Viagem</dt><dd class="sm:col-span-2"><a class="text-brand-600" href="{% url 'viagem_detalhe' pacote.viagem_id %}">#{{ pacote.viagem_id }} — {{ pacote.viagem }}</a></dd></div>
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Veículo</dt><dd class="sm:col-span-2">{{ pacote.viagem.veiculo }}</dd></div>
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Motorista</dt><dd class="sm:col-span-2">{{ pacote.viagem.motorista }}</dd></div>
+      {% if pacote.resultado_em %}
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Resultado registrado em</dt><dd class="sm:col-span-2">{{ pacote.resultado_em|date:'d/m/Y H:i' }}</dd></div>
+      <div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Registrado por</dt><dd class="sm:col-span-2">{{ pacote.resultado_por|default:'—' }}</dd></div>
+      {% if pacote.recebido_por %}<div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Quem recebeu</dt><dd class="sm:col-span-2">{{ pacote.recebido_por }}</dd></div>{% endif %}
+      {% if pacote.motivo_nao_entrega %}<div class="grid gap-1 py-3 sm:grid-cols-3"><dt class="font-medium text-gray-500">Motivo</dt><dd class="break-words sm:col-span-2">{{ pacote.motivo_nao_entrega }}</dd></div>{% endif %}
+      {% endif %}
+    </dl>
+    <div class="mt-5 flex flex-wrap gap-3">
+      <a class="botao-secundario" href="{% url 'pacote_lista' %}">Voltar à lista</a>
+      <a class="botao-secundario" href="{% url 'viagem_detalhe' pacote.viagem_id %}">Ver viagem</a>
+      {% if perms.frota.change_pacote and perms.frota.change_viagem and pacote.status == 'PENDENTE' and pacote.viagem.status == 'AGENDADA' and not pacote.viagem.confirmado_em %}<a class="botao-primario" href="{% url 'viagem_editar' pacote.viagem_id %}">Editar na viagem</a>{% endif %}
+    </div>
+  </div>
+  {% if form.errors and not pode_registrar %}<div class="rounded-lg border border-error-500 bg-error-50 p-3 text-sm text-error-700" role="alert">{{ form.errors }}</div>{% endif %}
+  {% if pode_registrar %}
+  <form method="post" action="{% url 'pacote_resultado' pacote.viagem_id pacote.pk %}" class="cartao space-y-4">
+    {% csrf_token %}
+    <h2 class="font-semibold text-gray-800">Registrar resultado</h2>
+    <p class="text-sm text-gray-500">A confirmação é individual e não poderá ser alterada depois de registrada.</p>
+    {% if form.non_field_errors %}<div class="text-sm text-error-600" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% for campo in form %}
+      <div><label for="{{ campo.id_for_label }}" class="rotulo">{{ campo.label }}</label>{{ campo|estilizar }}{% for erro in campo.errors %}<p class="mt-1 text-sm text-error-600">{{ erro }}</p>{% endfor %}</div>
+    {% endfor %}
+    <button type="submit" class="botao-primario">Confirmar resultado</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

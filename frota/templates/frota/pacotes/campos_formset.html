@@ -1,0 +1,6 @@
+<div data-pacote-campos data-status="{{ pacote_form.instance.status }}" data-status-rotulo="{{ pacote_form.instance.get_status_display }}">
+  {% for campo in pacote_form.hidden_fields %}{{ campo }}{% endfor %}
+  {% for campo in pacote_form.visible_fields %}
+    {% if campo.name == 'DELETE' %}{{ campo }}{% else %}{{ campo.as_hidden }}{% endif %}
+  {% endfor %}
+</div>

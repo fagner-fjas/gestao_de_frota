@@ -1,5 +1,26 @@
 {% extends 'frota/detalhe.html' %}
+{% load ui %}
 {% block acoes_extras %}
+{% if perms.frota.view_pacote and not object.programacao_recorrente_id %}
+<section class="mt-6 border-t border-gray-100 pt-5">
+  <div class="mb-3 flex items-center justify-between gap-3">
+    <h2 class="text-base font-semibold text-gray-800">Pacotes ({{ pacotes_viagem|length }})</h2>
+    <a class="botao-secundario" href="{% url 'pacote_lista' %}?viagem={{ object.pk }}">Ver pacotes</a>
+  </div>
+  {% for pacote in pacotes_viagem %}
+  <div class="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 p-3">
+    <div class="min-w-0 break-words">
+      <p class="text-sm font-medium text-gray-800">{{ pacote.descricao }}</p>
+      <p class="text-xs text-gray-500">{{ pacote.destinatario }} · {{ pacote.endereco_entrega }}</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="rounded-full px-2.5 py-1 text-xs font-medium {{ pacote.status_operacional_texto|badge }}">{{ pacote.status_operacional_texto }}</span>
+      <a class="botao-secundario" href="{% url 'pacote_detalhe' pacote.pk %}">Detalhes</a>
+    </div>
+  </div>
+  {% empty %}<p class="text-sm text-gray-500">Nenhum pacote associado.</p>{% endfor %}
+</section>
+{% endif %}
 <div class="mt-6 flex flex-wrap gap-3 border-t border-gray-100 pt-5">
   {% if object.programacao_recorrente_id and object.status == 'AGENDADA' and not object.confirmado_em and request.user.is_staff %}
     <a class="botao-secundario" href="{% url 'viagem_confirmar_recorrente' object.pk %}">Confirmar veículo e embarque</a>
