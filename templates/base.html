@@ -1,10 +1,12 @@
 {% load static tailwind_cli %}<!doctype html>
-<html lang="pt-br">
+<html lang="pt-br" data-sidebar-preference="gestao_frota.sidebar_recolhida.{{ user.pk }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}Painel{% endblock %} · Gestão de Frota</title>
   {% tailwind_css %}
+  <link rel="stylesheet" href="{% static 'layout/sidebar.css' %}">
+  <script src="{% static 'layout/sidebar.js' %}"></script>
   <link rel="stylesheet" href="{% static 'mapas/visao_inicial.css' %}">
   <script defer src="{% static 'mapas/visao_inicial.js' %}"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -14,7 +16,7 @@
   <div class="flex h-screen overflow-hidden">
     {% include 'partials/sidebar.html' %}
 
-    <div class="relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto">
+    <div class="relative flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
       {% include 'partials/header.html' %}
       <main>
         <div class="mx-auto max-w-(--breakpoint-2xl) p-4 pb-20 md:p-6">
@@ -24,5 +26,6 @@
       </main>
     </div>
   </div>
+  <div id="app-sidebar-tooltip" aria-hidden="true" hidden></div>
 </body>
 </html>

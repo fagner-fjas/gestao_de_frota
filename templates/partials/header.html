@@ -3,7 +3,11 @@
           class="flex size-10 items-center justify-center rounded-lg border border-gray-200 text-gray-500 xl:hidden">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
   </button>
-  <div class="hidden xl:block"></div>
+  <button type="button" id="app-sidebar-toggle" aria-controls="app-sidebar" aria-expanded="true"
+          aria-label="Recolher menu" title="Recolher menu"
+          class="hidden size-10 items-center justify-center rounded-lg border border-gray-200 text-gray-500 xl:flex">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
 
   <div class="flex items-center gap-3">
     <span class="flex size-10 items-center justify-center rounded-full bg-brand-50 text-sm font-semibold text-brand-500">{{ user.username|slice:":1"|upper }}</span>
